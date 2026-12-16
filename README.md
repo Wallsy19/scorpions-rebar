@@ -21,7 +21,8 @@ BIOS, no change to the card. A small program on a USB stick opens the window, th
 | GTX 1650 (TU106, `10de:1f0a`), Quadro RTX 4000 (TU104) | 4 GB, 8 GB | 🟡 The same register works on Linux, [reported to geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize/issues); not tried with this program |
 | RTX 2060, 2060 Super, 2070 (TU106) and RTX 2070 Super, 2080, 2080 Super (TU104) | 8 GB (12 GB card: 16 GB) | 🟡 Same chips as above, not tried yet |
 | RTX 2080 Ti (TU102), Titan RTX | 16 GB, 32 GB | 🟡 Same family, not tried yet |
-| GTX 1660, 1660 Super, 1660 Ti, 1650 Super (TU116) | 8 GB (4 GB card: 4 GB) | 🟡 Same family, not tried yet |
+| GTX 1650 Super (TU116) | 4 GB | 🟡 The same register works on Linux, [reported in NvStrapsReBar #34](https://github.com/terminatorul/NvStrapsReBar/issues/34#issuecomment-7652711760); not tried with this program |
+| GTX 1660, 1660 Super, 1660 Ti (TU116) | 8 GB | 🟡 Same chip as the 1650 Super, not tried yet |
 | GTX 1650, 1630 (TU117) | 4 GB | 🟡 Same family, not tried yet |
 | GTX 10 and older | | ❌ Not possible: NVIDIA's Windows driver does not take it |
 | RTX 30 and newer | | ❌ Not for these: use your BIOS's own Resizable BAR setting |
