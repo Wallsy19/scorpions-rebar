@@ -1,0 +1,49 @@
+name: My card
+description: Tell us whether it works on your card
+title: "[card] "
+body:
+  - type: input
+    id: card
+    attributes:
+      label: Graphics card
+      placeholder: RTX 2070 Super 8 GB, Gigabyte
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Mainboard (or laptop model) and processor
+      placeholder: MSI B450 Tomahawk, Ryzen 5 3600
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and NVIDIA driver
+      placeholder: Windows 11 25H2, 610.47
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: What happened?
+      options:
+        - It works (Resizable BAR shows as on)
+        - Windows starts, but the card does not work (Code 12 or 43)
+        - Windows does not start, or the screen stays dark
+        - The program said it is not possible
+        - I only made a report (R)
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: Paste scorpions-rebar.txt from the stick. It holds device numbers and addresses, no serial numbers and no names.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else (games you tried, fps with and without)

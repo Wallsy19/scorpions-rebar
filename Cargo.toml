@@ -1,0 +1,16 @@
+[package]
+name = "scorpions-rebar"
+version = "1.0.0"
+edition = "2024"
+license-file = "LICENSE.md"
+description = "Starts Windows with Resizable BAR on RTX 20 and GTX 16 cards, with nothing flashed"
+repository = "https://github.com/Wallsy19/scorpions-rebar"
+publish = false
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+strip = true
