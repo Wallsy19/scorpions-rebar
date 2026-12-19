@@ -19,12 +19,14 @@ change to the card. A small program on a USB stick opens the window, then starts
 | Card | Window | Status |
 |---|---|---|
 | RTX 2060 6 GB (TU104, `10de:1e89`) | 8 GB | ✅ Works in Windows 10 and Windows 11, tested by us |
+| GTX 1650 (TU117, `10de:1f82`) | 4 GB | ✅ Works in Windows 11 on an Intel board (ASUS Prime B660, Core i5-12600KF), [reported in issue #1](../../issues/1) |
+| RTX 2060 12 GB (TU106, `10de:1f03`) | 16 GB | ✅ Works in Windows 11 on the same Intel board, [reported in issue #1](../../issues/1); its report file is still to come |
 | GTX 1650 (TU106, `10de:1f0a`), Quadro RTX 4000 (TU104) | 4 GB, 8 GB | 🟡 The same register works on Linux, [reported to geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize/issues); not tried with this program |
-| RTX 2060, 2060 Super, 2070 (TU106) and RTX 2070 Super, 2080, 2080 Super (TU104) | 8 GB (12 GB card: 16 GB) | 🟡 Same chips as above, not tried yet |
+| RTX 2060 6 GB, 2060 Super, 2070 (TU106) and RTX 2070 Super, 2080, 2080 Super (TU104) | 8 GB | 🟡 Same chips as above, not tried yet |
 | RTX 2080 Ti (TU102), Titan RTX | 16 GB, 32 GB | 🟡 Same family, not tried yet |
 | GTX 1650 Super (TU116) | 4 GB | 🟡 The same register works on Linux, [reported in NvStrapsReBar #34](https://github.com/terminatorul/NvStrapsReBar/issues/34#issuecomment-7652711760); not tried with this program |
 | GTX 1660, 1660 Super, 1660 Ti (TU116) | 8 GB | 🟡 Same chip as the 1650 Super, not tried yet |
-| GTX 1650, 1630 (TU117) | 4 GB | 🟡 Same family, not tried yet |
+| GTX 1630, and GTX 1650 in laptops (TU117) | 4 GB | 🟡 Same chip as the GTX 1650 above, not tried yet |
 | RTX 30, 40 and 50, on a board **without** a Resizable BAR setting | As big as the card's memory (RTX 3080 10 GB: 16 GB) | 🟡 The card offers these sizes itself; the program asks for them as such a BIOS would. Not tried yet |
 | RTX 30, 40 and 50, on a board **with** a Resizable BAR setting | | Use the BIOS setting: it is the board maker's own way, and needs no stick |
 | RTX 3060 Ti, 3070, 3080, 3090 whose own firmware has no Resizable BAR (some early ones) | | ❌ The card offers no big window. The program says so and changes nothing |
@@ -44,8 +46,9 @@ changes nothing, and [tell us how it went](../../issues/new/choose).
 | A system that starts the old way (MBR disk, "Legacy") | ❌ Not as it is: it has to start through UEFI first |
 
 Our test PC: Ryzen 5 5600X, Gigabyte B450M DS3H, NVIDIA driver 610.47, with CSM on in the BIOS setup.
-Intel boards, other AMD boards, CSM off, Linux and RTX 30 or newer cards have only been tried in
-simulation, so a report from such a PC helps the most.
+One Intel board works as well ([issue #1](../../issues/1)). Other Intel and AMD boards, CSM off, Linux
+and RTX 30 or newer cards have only been tried in simulation, so a report from such a PC helps the
+most.
 
 ## Before you start
 
