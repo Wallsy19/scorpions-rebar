@@ -1,9 +1,11 @@
 //! The only part that changes anything: the card's window is made big and moved, the card is asked
-//! whether it answers there, and Windows is started. If any of it fails, all of it is put back.
+//! whether it answers there, and the system (Windows or Linux) is started. If any of it fails, all of
+//! it is put back.
 //! Nothing here outlives a restart: these are working registers, not the BIOS or the card's flash.
 
-use crate::card::{CONTROL, Card, Mover, SIZE_OVERRIDE, SIZES};
+use crate::card::{Card, Kind, Mover, SIZE_OVERRIDE};
 use crate::cpu::{mapped, peek, poke};
+use crate::files::Os;
 use crate::pc::{cfg, cfg_write, command_write};
 use crate::place::BEHIND;
 use crate::report::{Hex, Out, Size, mb};
@@ -20,7 +22,7 @@ const HELD: usize = 16;
 const VGA: u32 = 1 << 19;
 const RESET: u32 = 1 << 22;
 
-/// How it ended, if Windows did not take over.
+/// How it ended, if the system did not take over.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ended {
     /// Nothing was changed.
@@ -58,25 +60,135 @@ fn window_write(bridge: *mut PciIo, low: u32, base_hi: u32, limit_hi: u32, up: b
     cfg_write(bridge, 0x24, low);
 }
 
+/// `at` in a BAR that moves, at that BAR's other place: from the old one to the new one, or back.
+/// `spans`: old address, size, new address of every BAR that moves.
+fn moved(spans: &[(u64, u64, u64)], at: u64, back: bool) -> u64 {
+    for &(home, size, new) in spans {
+        let (from, to) = if back { (new, home) } else { (home, new) };
+        if from <= at && at - from < size {
+            return at - from + to;
+        }
+    }
+    at
+}
+
 /// The firmware's screens whose frame buffer lies in a BAR that moves.
 struct Screens {
-    modes: [*mut GopMode; 8],
-    home: [u64; 8],
-    new: [u64; 8],
+    gops: [*mut Gop; 8],
     n: usize,
 }
 
 impl Screens {
-    /// Tells the firmware's modes where their frame buffers are: Windows draws its start screen
-    /// there.
+    /// Tells the screens' modes where their frame buffers are now: Windows and Linux draw their
+    /// start screen there.
     ///
     /// # Safety
-    /// The modes are the firmware's, as [`screens`] found them.
-    unsafe fn point(&self, to: &[u64; 8]) {
-        for (&m, &base) in self.modes[..self.n].iter().zip(to) {
+    /// The screens are the firmware's, as [`screens`] found them.
+    unsafe fn point(&self, spans: &[(u64, u64, u64)], back: bool) {
+        for &g in &self.gops[..self.n] {
             // SAFETY: as the caller says.
-            unsafe { (&raw mut (*m).frame_buffer_base).write_volatile(base) };
+            unsafe {
+                let m = (*g).mode;
+                if !m.is_null() {
+                    let base = (&raw const (*m).frame_buffer_base).read_volatile();
+                    (&raw mut (*m).frame_buffer_base).write_volatile(moved(spans, base, back));
+                }
+            }
         }
+    }
+
+    /// While the system's start program runs, every mode change of the screens ends with the
+    /// frame buffer at its new place. The firmware's screen driver still knows the card's old
+    /// addresses, and may give them out again when the mode changes, as GRUB and systemd-boot do.
+    ///
+    /// # Safety
+    /// As for [`Screens::point`]; [`Screens::unwatch`] follows before anything else changes them.
+    unsafe fn watch(&self, spans: &[(u64, u64, u64)]) {
+        // SAFETY: as the caller says; nothing else runs while this program does.
+        unsafe {
+            let w = &mut *watch();
+            w.changes = 0;
+            w.m = spans.len().min(w.spans.len());
+            w.spans[..w.m].copy_from_slice(&spans[..w.m]);
+            w.n = 0;
+            for &g in &self.gops[..self.n] {
+                let own = (&raw const (*g).set_mode).read_volatile();
+                if own.is_some() {
+                    w.gops[w.n] = (g, own);
+                    w.n += 1;
+                    (&raw mut (*g).set_mode).write_volatile(Some(set_mode));
+                }
+            }
+        }
+    }
+
+    /// The screens' own mode changes back; how often the system's start program changed a mode.
+    ///
+    /// # Safety
+    /// After [`Screens::watch`].
+    unsafe fn unwatch(&self) -> u32 {
+        // SAFETY: as the caller says.
+        unsafe {
+            let w = &mut *watch();
+            for &(g, own) in &w.gops[..w.n] {
+                (&raw mut (*g).set_mode).write_volatile(own);
+            }
+            w.n = 0;
+            w.changes
+        }
+    }
+}
+
+/// The screens whose mode changes are watched, each with the firmware's own mode change, and the
+/// BARs that moved.
+struct Watch {
+    gops: [(*mut Gop, Option<SetMode>); 8],
+    n: usize,
+    spans: [(u64, u64, u64); 9],
+    m: usize,
+    changes: u32,
+}
+
+impl Watch {
+    const NONE: Watch = Watch { gops: [(null_mut(), None); 8], n: 0, spans: [(0, 0, 0); 9], m: 0, changes: 0 };
+}
+
+/// The one [`Watch`]: the firmware calls [`set_mode`] with nothing but its screen. (The tests run
+/// many simulated PCs at once, one on each thread.)
+fn watch() -> *mut Watch {
+    #[cfg(not(test))]
+    {
+        static mut WATCH: Watch = Watch::NONE;
+        &raw mut WATCH
+    }
+    #[cfg(test)]
+    {
+        std::thread_local!(static WATCH: core::cell::UnsafeCell<Watch> = const { core::cell::UnsafeCell::new(Watch::NONE) });
+        WATCH.with(core::cell::UnsafeCell::get)
+    }
+}
+
+/// A screen's mode change while the system's start program runs: the firmware's own, then the
+/// frame buffer at the place its BAR has now.
+unsafe extern "efiapi" fn set_mode(gop: *mut Gop, number: u32) -> Status {
+    // SAFETY: the firmware calls with one of the screens that `Screens::watch` took, and each of
+    // them has its own mode change there. The firmware's mode change may change another screen,
+    // so nothing of the watch is held while it runs.
+    unsafe {
+        let own = {
+            let w = &*watch();
+            w.gops[..w.n].iter().find(|&&(g, _)| g == gop).and_then(|&(_, own)| own)
+        };
+        let Some(own) = own else { return UNSUPPORTED };
+        let status = own(gop, number);
+        let w = &mut *watch();
+        w.changes += 1;
+        let m = (*gop).mode;
+        if !m.is_null() {
+            let base = (&raw const (*m).frame_buffer_base).read_volatile();
+            (&raw mut (*m).frame_buffer_base).write_volatile(moved(&w.spans[..w.m], base, false));
+        }
+        status
     }
 }
 
@@ -85,7 +197,8 @@ impl Screens {
 /// # Safety
 /// `bs` is the firmware's.
 unsafe fn screens(bs: &BootServices, out: &mut Out, spans: &[(u64, u64, u64)]) -> Screens {
-    let mut s = Screens { modes: [null_mut(); 8], home: [0; 8], new: [0; 8], n: 0 };
+    let mut s = Screens { gops: [null_mut(); 8], n: 0 };
+    let mut modes = [null_mut(); 8];
     let mut handles: *mut Handle = null_mut();
     let mut count = 0usize;
     // SAFETY: the firmware's handles and protocols.
@@ -99,8 +212,9 @@ unsafe fn screens(bs: &BootServices, out: &mut Out, spans: &[(u64, u64, u64)]) -
             if (bs.handle_protocol)(*handles.add(i), &GRAPHICS_OUTPUT, &mut p) != 0 || p.is_null() {
                 continue;
             }
-            let mode = (*p.cast::<Gop>()).mode;
-            if mode.is_null() || (*mode).info.is_null() || s.modes[..s.n].contains(&mode) || s.n == s.modes.len() {
+            let gop = p.cast::<Gop>();
+            let mode = (*gop).mode;
+            if mode.is_null() || (*mode).info.is_null() || modes[..s.n].contains(&mode) || s.n == s.gops.len() {
                 continue;
             }
             let base = (*mode).frame_buffer_base;
@@ -114,10 +228,8 @@ unsafe fn screens(bs: &BootServices, out: &mut Out, spans: &[(u64, u64, u64)]) -
                 info.format,
                 if span.is_some() { " (moves)" } else { "" }
             );
-            if let Some(&(home, _, new)) = span {
-                s.modes[s.n] = mode;
-                s.home[s.n] = base;
-                s.new[s.n] = base - home + new;
+            if span.is_some() {
+                (s.gops[s.n], modes[s.n]) = (gop, mode);
                 s.n += 1;
             }
         }
@@ -134,7 +246,7 @@ fn vga(v: Option<u32>) -> &'static str {
     }
 }
 
-/// Gives the card a window of `1 MB << give` at `at` and calls `start`, which hands over to Windows.
+/// Gives the card a window of `1 MB << give` at `at` and calls `start`, which hands over to `os`.
 /// In order:
 /// 1. the new places of the card's other BARs, right behind the window; the screens in them;
 /// 2. the firmware's driver lets go of the card's USB controller (RTX cards have one even without a
@@ -142,10 +254,11 @@ fn vga(v: Option<u32>) -> &'static str {
 ///    VGA setting at that, and without it Windows 11 finds no arrangement for the card (Code 12): it
 ///    is put back as it was;
 /// 3. with the firmware's timer work held: the first pixel is marked, the card's decoding goes off,
-///    the size register is armed, BAR1 gets its size and all BARs their new addresses, the slot's
-///    window goes over them, decoding comes on;
+///    the size register is armed (Turing alone: the cards after it list the size themselves), BAR1
+///    gets its size and all BARs their new addresses, the slot's window goes over them, decoding
+///    comes on;
 /// 4. only if the mark is read at the new address: the firmware's screen address is set, the report
-///    saved, and Windows started. Else, and if Windows comes back, all of it is undone and compared.
+///    saved, and the system started. Else, and if it comes back, all of it is undone and compared.
 ///
 /// `keep` saves the report, before every step that could stop the PC.
 ///
@@ -155,8 +268,8 @@ pub unsafe fn launch(
     bs: &BootServices,
     out: &mut Out,
     card: &Card,
-    at: u64,
-    give: u32,
+    (at, give): (u64, u32),
+    os: Os,
     keep: &mut dyn FnMut(&Out),
     start: &mut dyn FnMut() -> Status,
 ) -> Ended {
@@ -183,8 +296,9 @@ pub unsafe fn launch(
     for (s, m) in spans[1..].iter_mut().zip(&moving[..n]) {
         *s = (m.home(), m.size, m.new);
     }
+    let spans = &spans[..=n];
     // SAFETY: as the caller says.
-    let shown = unsafe { screens(bs, out, &spans[..=n]) };
+    let shown = unsafe { screens(bs, out, spans) };
 
     let Some(slot) = cfg(bridge, 0x3c).filter(|v| v & RESET == 0) else {
         return Ended::Untouched("the slot's control register could not be read");
@@ -238,13 +352,14 @@ pub unsafe fn launch(
         (under, peek(card.home()))
     };
     decode(false);
-    if !Card::lists(Some(card.sizes), give) {
+    let strap = card.kind == Kind::Strap;
+    if strap && !Card::lists(Some(card.sizes), give) {
         cfg_write(gpu, SIZE_OVERRIDE, card.stock | 1 << 11 | (give - 6) << 7);
     }
-    let listed = cfg(gpu, SIZES);
+    let listed = cfg(gpu, card.sizes_at);
     let mut got = None;
     if marked == MARK && Card::lists(listed, give) {
-        cfg_write(gpu, CONTROL, (card.control & !(0x3f << 8)) | give << 8);
+        cfg_write(gpu, card.control_at, (card.control & !(0x3f << 8)) | give << 8);
         got = bar1_size(gpu, (at as u32) | (card.lo & 0xf), (at >> 32) as u32);
     }
     let up = at >= card.window.base;
@@ -273,9 +388,10 @@ pub unsafe fn launch(
     }
     let there = seen == Some(MARK);
     if there {
-        // SAFETY: the firmware's own mode tables, checked in `screens`; the level raised above.
+        // SAFETY: the firmware's own screens, checked in `screens`; the level raised above.
         unsafe {
-            shown.point(&shown.new);
+            shown.point(spans, false);
+            shown.watch(spans);
             (bs.restore_tpl)(level);
         }
     }
@@ -296,11 +412,13 @@ pub unsafe fn launch(
         "the card did not answer at the new address"
     };
     if there {
-        let _ = writeln!(out, "step: Windows is started with the window in place");
+        let _ = writeln!(out, "step: the system is started with the window in place");
         keep(out);
         let status = start();
-        let _ = writeln!(out, "Windows did not start: status {status:#x}");
-        why = "Windows did not start";
+        // SAFETY: watched just before.
+        let changes = unsafe { shown.unwatch() };
+        let _ = writeln!(out, "{}: status {status:#x}; screen mode changes meanwhile: {changes}", os.not_started());
+        why = os.not_started();
         // SAFETY: as above.
         unsafe { (bs.raise_tpl)(HELD) };
     }
@@ -310,21 +428,23 @@ pub unsafe fn launch(
     if moved {
         window_write(bridge, card.pref[0], card.pref[1], card.pref[2], !up);
     }
-    cfg_write(gpu, CONTROL, card.control);
+    cfg_write(gpu, card.control_at, card.control);
     let own = bar1_size(gpu, card.lo, card.hi);
     for m in moving {
         cfg_write(m.io, m.off, m.lo);
         cfg_write(m.io, m.off + 4, m.hi);
     }
-    cfg_write(gpu, SIZE_OVERRIDE, card.stock);
+    if strap {
+        cfg_write(gpu, SIZE_OVERRIDE, card.stock);
+    }
     if cfg(bridge, 0x3c) != Some(slot) {
         cfg_write(bridge, 0x3c, slot);
     }
     let mut same = own == Some(card.own_size)
         && [0x24, 0x28, 0x2c].iter().zip(&card.pref).all(|(&off, &v)| cfg(bridge, off) == Some(v))
         && cfg(bridge, 0x3c) == Some(slot)
-        && cfg(gpu, CONTROL) == Some(card.control)
-        && cfg(gpu, SIZE_OVERRIDE) == Some(card.stock)
+        && cfg(gpu, card.control_at) == Some(card.control)
+        && (!strap || cfg(gpu, SIZE_OVERRIDE) == Some(card.stock))
         && cfg(gpu, 0x14) == Some(card.lo)
         && cfg(gpu, 0x18) == Some(card.hi);
     for m in moving {
@@ -343,7 +463,7 @@ pub unsafe fn launch(
     // SAFETY: the modes changed above, the level raised first.
     unsafe {
         if there {
-            shown.point(&shown.home);
+            shown.point(spans, true);
         }
         (bs.restore_tpl)(level);
     }

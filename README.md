@@ -1,13 +1,14 @@
 # Scorpion's Rebar
 
-Resizable BAR for NVIDIA **RTX 20** and **GTX 16** cards, **with nothing flashed**: no modified
-BIOS, no change to the card. A small program on a USB stick opens the window, then starts Windows.
+Resizable BAR for NVIDIA **RTX 20** and **GTX 16** cards, and for **RTX 30, 40 and 50** cards on
+boards whose BIOS has no Resizable BAR setting, **with nothing flashed**: no modified BIOS, no
+change to the card. A small program on a USB stick opens the window, then starts Windows or Linux.
 
-- **For every game and program.** The window is opened on the card itself before Windows starts. It
-  stays open for everything until you restart.
+- **For every game and program.** The window is opened on the card itself before Windows or Linux
+  starts. It stays open for everything until you restart.
 - **Nothing to undo.** Restart without the stick and the PC is exactly as before.
 - **Careful.** It only touches a card whose registers it knows, checks that the card really answers
-  before it starts Windows, and puts everything back if anything is off.
+  before it starts Windows or Linux, and puts everything back if anything is off.
 
 > [!WARNING]
 > This is new. It changes how the graphics card is set up while the PC starts. Use it at your own
@@ -24,30 +25,36 @@ BIOS, no change to the card. A small program on a USB stick opens the window, th
 | GTX 1650 Super (TU116) | 4 GB | 🟡 The same register works on Linux, [reported in NvStrapsReBar #34](https://github.com/terminatorul/NvStrapsReBar/issues/34#issuecomment-7652711760); not tried with this program |
 | GTX 1660, 1660 Super, 1660 Ti (TU116) | 8 GB | 🟡 Same chip as the 1650 Super, not tried yet |
 | GTX 1650, 1630 (TU117) | 4 GB | 🟡 Same family, not tried yet |
+| RTX 30, 40 and 50, on a board **without** a Resizable BAR setting | As big as the card's memory (RTX 3080 10 GB: 16 GB) | 🟡 The card offers these sizes itself; the program asks for them as such a BIOS would. Not tried yet |
+| RTX 30, 40 and 50, on a board **with** a Resizable BAR setting | | Use the BIOS setting: it is the board maker's own way, and needs no stick |
+| RTX 3060 Ti, 3070, 3080, 3090 whose own firmware has no Resizable BAR (some early ones) | | ❌ The card offers no big window. The program says so and changes nothing |
 | GTX 10 and older | | ❌ Not possible: NVIDIA's Windows driver does not take it |
-| RTX 30 and newer | | ❌ Not for these: use your BIOS's own Resizable BAR setting |
 
-All of these cards have been given a big window before by *flashing* a modified BIOS
-([list](https://github.com/terminatorul/NvStrapsReBar/issues/1)), so the chips can do it. Whether
-each of them takes it *this* way is what we want to find out: press **R** for a report that changes
-nothing, and [tell us how it went](../../issues/new/choose).
+All RTX 20 and GTX 16 cards above have been given a big window before by *flashing* a modified
+BIOS ([list](https://github.com/terminatorul/NvStrapsReBar/issues/1)), so the chips can do it.
+RTX 30 and newer have Resizable BAR from NVIDIA; only the BIOS of older boards does not ask for it.
+Whether each card takes it *this* way is what we want to find out: press **R** for a report that
+changes nothing, and [tell us how it went](../../issues/new/choose).
 
-| Windows | Status |
+| System | Status |
 |---|---|
 | Windows 11 | ✅ Works: the window is 8192 MB (256 without it), 8160 MB of it open to programs |
 | Windows 10 | ✅ Works, with the same numbers |
-| A Windows that starts the old way (MBR disk, "Legacy") | ❌ Not as it is: it has to start through UEFI first |
+| Linux that starts through UEFI (shim, GRUB or systemd-boot), installed or from a live stick | 🟡 Started the same way, with the window already open; not tried yet. On RTX 20 and GTX 16 cards, the register this program uses works under Linux ([GTX 1650](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5), [Quadro RTX 4000](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/7)) |
+| A system that starts the old way (MBR disk, "Legacy") | ❌ Not as it is: it has to start through UEFI first |
 
 Our test PC: Ryzen 5 5600X, Gigabyte B450M DS3H, NVIDIA driver 610.47, with CSM on in the BIOS setup.
-Intel boards, other AMD boards and CSM off have only been tried in simulation, so a report from
-such a PC helps the most.
+Intel boards, other AMD boards, CSM off, Linux and RTX 30 or newer cards have only been tried in
+simulation, so a report from such a PC helps the most.
 
 ## Before you start
 
 You need:
 
-- an RTX 20 or GTX 16 card in the slot that is wired to the processor (the top one);
-- a Windows that starts through UEFI (`msinfo32` says *BIOS Mode: UEFI*);
+- an RTX 20 or GTX 16 card, or an RTX 30, 40 or 50 card on a board without a Resizable BAR setting,
+  in the slot that is wired to the processor (the top one);
+- Windows or Linux that starts through UEFI (Windows: `msinfo32` says *BIOS Mode: UEFI*; Linux: the
+  folder `/sys/firmware/efi` exists);
 - in the BIOS setup: **Above 4G Decoding on** and **Secure Boot off** (this program is not signed);
 - a USB stick formatted as FAT32.
 
@@ -57,6 +64,9 @@ Know this first:
   turned off or the PC starts another way. Have the key, or suspend BitLocker first.
 - **Online games:** some anti-cheat programs want Secure Boot on, and none has been tried with
   this. Do not use it for them if you are not sure.
+- **Linux:** Secure Boot has to be off here too; shim then starts GRUB as always. A Linux live stick
+  works as well: plug it in beside this program's stick, and pick Linux from the list. The screen
+  may stay dark until Linux's own graphics driver has started.
 - **Not tried yet:** sleep and hibernation with the window open. Shut down or restart instead.
 
 ## Use it
@@ -69,15 +79,20 @@ Know this first:
 
    | Key | What it does |
    |---|---|
-   | **Enter** (or wait 10 seconds) | Windows with the big window |
-   | **N** | Windows as always |
+   | **Enter** (or wait 10 seconds) | Windows or Linux with the big window |
+   | **N** | Windows or Linux as always |
    | **R** | Only a report about your PC; changes nothing |
 
+   With more than one system on the PC (Windows and Linux, say), it asks next which one: press its
+   number. Without a key, the first after 15 seconds: usually the one your PC starts by itself.
 4. The screen can stay dark for a minute or two. If nothing comes after 5 minutes, hold the power
    button, take the stick out and start the PC as always.
 
-Is it on? In a command window, `nvidia-smi -q -d MEMORY` shows under *BAR1 Memory Usage* a *Total*
-as big as the card's memory or bigger (256 MiB without it).
+Is it on? On Windows, `nvidia-smi -q -d MEMORY` in a command window shows under *BAR1 Memory Usage*
+a *Total* as big as the card's memory or bigger (256 MiB without it). On Linux, the check that counts
+is `lspci -vv -d 10de: | grep "Region 1"` in a terminal: it shows the card's window as *size=4G*,
+*size=8G* or more (*size=256M* without it). There, `nvidia-smi` can show the size the card offers
+rather than the one it has.
 
 ## Which games use it
 
@@ -85,9 +100,10 @@ The window is there for every program, until you restart. What a game makes of i
 
 - Games that use it themselves can do so at once: through Vulkan, or in Windows 11 through DirectX 12's
   *GPU upload heaps* (Windows 10 does not have those).
-- For all other games **NVIDIA's driver decides, game by game**, from a list made by NVIDIA. With
-  [NVIDIA Profile Inspector](https://github.com/Orbmu2k/nvidiaProfileInspector) (only from that
-  page: there are fake ones) you can turn it on for any game: the *rBAR* settings of its profile.
+- For all other games on Windows **NVIDIA's driver decides, game by game**, from a list made by
+  NVIDIA. With [NVIDIA Profile Inspector](https://github.com/Orbmu2k/nvidiaProfileInspector) (only
+  from that page: there are fake ones) you can turn it on for any game: the *rBAR* settings of its
+  profile.
 
 Do not expect wonders: some games gain, some do nothing, some lose a little. In our own first test,
 with an emulator on an RTX 2060 6 GB, data reached the card faster, but the frame rate did not rise.
@@ -99,31 +115,44 @@ The program says why on the screen and saves a report as `scorpions-rebar.txt` o
 | What you see | What to do |
 |---|---|
 | *turn on Above 4G Decoding* | Turn it on in the BIOS setup; on some boards CSM has to be off too |
-| *No Windows that starts through UEFI* | This Windows starts the old way; it cannot be used here |
+| *No Windows or Linux that starts through UEFI* | This system starts the old way; it cannot be used here |
 | *behind a second bridge* | Put the card in the top slot, without a riser that has a switch |
 | *the card does not have the size register* | This card cannot do it this way. Please send the report |
-| The card shows *Code 12* or *Code 43* in Device Manager | Restart without the stick, and please send the report |
+| *the card itself offers no window bigger than 256 MB* | This card's own firmware has no Resizable BAR. The program never changes the card, so it cannot help here |
+| *Resizable BAR is on already* | Nothing to do: the BIOS gave the card its window |
+| The card shows *Code 12* or *Code 43* in Device Manager, or `nvidia-smi` finds no card on Linux | Restart without the stick, and please send the report |
 
 After a try that ended badly it waits for a key the next time, so a forgotten stick does no harm.
 
-The report holds your PC's device numbers, addresses and BIOS name. No serial numbers, no names, no
-files. Nothing is ever sent anywhere.
+The report holds your PC's device numbers and addresses, its BIOS name, and the systems it found:
+their names in the boot menu, their start files, and the size and name of their partitions. No
+serial numbers and none of your files. Nothing is ever sent anywhere.
 
 ## What it does
 
-1. Reads the PC's PCI devices, the card's memory size and its registers.
+1. Reads the PC's PCI devices, the card's memory size and its registers, and the systems the PC can
+   start: the firmware's own list (*BootOrder*) first, then Windows' and Linux's start programs on
+   the PC's EFI partitions, and Linux live sticks.
 2. Looks for free addresses above 4 GB: on AMD processors from their routing registers, elsewhere
    beside what the firmware uses there already.
-3. Sets the size bits in the card's register `0x610`, so that its own Resizable BAR capability
-   offers the bigger sizes, and takes the first that holds all of its memory.
-4. Moves the card's windows there, puts a mark into the card's memory and reads it back at the new
-   address. Only if that is right does it start Windows' own start program.
+3. On RTX 20 and GTX 16: sets the size bits in the card's register `0x610`, so that its own
+   Resizable BAR capability offers the bigger sizes. RTX 30 and newer offer them already. Either
+   way it takes the first size that holds all of the card's memory.
+4. Moves the card's windows there and makes the slot's window wide enough for them, puts a mark into
+   the card's memory and reads it back at the new address. Only if that is right does it start the
+   system's own start program (Windows Boot Manager, or Linux's shim, GRUB or systemd-boot), just as
+   the firmware would. It tells the firmware's screen where the card's memory is now, also when the
+   start program changes the screen's mode (GRUB may), so that Windows and Linux draw their start
+   screen on the card.
 
-These are working registers. They forget everything at a restart. No flash chip, no BIOS setting and
-no Windows file is written; the only file it writes is its report on the stick.
+These are working registers and the firmware's working memory. They forget everything at a restart.
+No flash chip, no BIOS setting, no firmware variable and no file of Windows or Linux is written; the
+only file it writes is its report on the stick.
 
-[`src/tests.rs`](src/tests.rs) runs the whole program on a simulated PC: 26 kinds of card on 6 kinds
-of board, and every failure we could think of. That proves its logic, not your hardware.
+[`src/tests.rs`](src/tests.rs) runs the whole program on a simulated PC: 51 kinds of card on 6 kinds
+of board, Windows and Linux on one disk or two, Linux live sticks, a start program that changes the
+screen's mode, the firmware's own list of systems, and every failure we could think of. That proves
+its logic, not your hardware.
 
 ## Build
 
@@ -143,12 +172,14 @@ This stands on what others found out. No code of theirs is used.
 - [geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize) by noon-at-cgn (MIT)
   found that register `0x610` does this without flashing, and uses it on Linux.
 - [NvStrapsReBar](https://github.com/terminatorul/NvStrapsReBar) by terminatorul brought Resizable
-  BAR to these cards first, with a modified BIOS. It builds on
+  BAR to RTX 20 and GTX 16 cards first, with a modified BIOS. It builds on
   [ReBarUEFI](https://github.com/xCuri0/ReBarUEFI) by xCuri0.
-- [nouveau](https://nouveau.freedesktop.org/) documents where the card says how much memory it has.
+- [nouveau](https://nouveau.freedesktop.org/) documents where the cards say how much memory they
+  have.
+- The [PCI ID Repository](https://pci-ids.ucw.cz/) lists which device numbers belong to which chip.
 
-New here, and as far as we know not done before: a loader that does it for **Windows**, before
-Windows starts, with nothing flashed.
+New here, and as far as we know not done before: a loader that does it before **Windows** or
+**Linux** starts, with nothing flashed.
 
 Made for [Scorpion EMU](https://github.com/Wallsy19/scorpion-emu), but it does not need it.
 

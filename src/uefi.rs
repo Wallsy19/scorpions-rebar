@@ -17,6 +17,8 @@ pub const FS_INFO: Guid = Guid(0x0957_6e93, 0x6d3f, 0x11d2, [0x8e, 0x39, 0x00, 0
 pub const SIMPLE_FS: Guid = Guid(0x964e_5b22, 0x6459, 0x11d2, [0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b]);
 pub const DEVICE_PATH: Guid = Guid(0x0957_6e91, 0x6d3f, 0x11d2, [0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b]);
 pub const GRAPHICS_OUTPUT: Guid = Guid(0x9042_a9de, 0x23dc, 0x4a38, [0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a]);
+/// The firmware's own variables, `BootOrder` and `Boot####` among them. Only read.
+pub const GLOBAL_VARIABLE: Guid = Guid(0x8be4_df61, 0x93ca, 0x11d2, [0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c]);
 
 #[repr(C)]
 pub struct TableHeader {
@@ -175,6 +177,12 @@ pub struct LoadedImage {
     pub parent_handle: Handle,
     pub system_table: *mut SystemTable,
     pub device_handle: Handle,
+    /// The program's file on that device, as a device path.
+    pub file_path: *const u8,
+    pub reserved: *mut c_void,
+    /// What the firmware hands the program when it starts it: a boot entry's optional data.
+    pub load_options_size: u32,
+    pub load_options: *const c_void,
 }
 
 #[repr(C)]
@@ -189,7 +197,8 @@ pub struct File {
     pub open: unsafe extern "efiapi" fn(*mut File, *mut *mut File, *const u16, u64, u64) -> Status,
     pub close: unsafe extern "efiapi" fn(*mut File) -> Status,
     pub delete: unsafe extern "efiapi" fn(*mut File) -> Status,
-    pub read: usize,
+    /// On a folder: its next entry, as EFI_FILE_INFO.
+    pub read: unsafe extern "efiapi" fn(*mut File, *mut usize, *mut c_void) -> Status,
     pub write: unsafe extern "efiapi" fn(*mut File, *mut usize, *const c_void) -> Status,
     pub get_position: usize,
     pub set_position: usize,
@@ -204,14 +213,16 @@ pub const WIDTH_U32: u32 = 2;
 pub const RESET_COLD: u32 = 0;
 
 
-/// EFI_GRAPHICS_OUTPUT_PROTOCOL, for its mode alone.
+/// EFI_GRAPHICS_OUTPUT_PROTOCOL, for its mode and its mode change.
 #[repr(C)]
 pub struct Gop {
     pub query_mode: usize,
-    pub set_mode: usize,
+    pub set_mode: Option<SetMode>,
     pub blt: usize,
     pub mode: *mut GopMode,
 }
+
+pub type SetMode = unsafe extern "efiapi" fn(*mut Gop, u32) -> Status;
 
 #[repr(C)]
 pub struct GopMode {
@@ -236,3 +247,4 @@ pub struct GopInfo {
 
 pub const WIDTH_U16: u32 = 1;
 pub const NOT_FOUND: Status = (1 << 63) | 14;
+pub const UNSUPPORTED: Status = (1 << 63) | 3;

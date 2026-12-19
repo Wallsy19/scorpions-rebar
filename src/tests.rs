@@ -1,6 +1,7 @@
-//! A simulated PC: processor, bridges, cards of every Turing kind, disks, keyboard and screen. The
-//! whole program runs on it, from its first line to the start of Windows, and every register access
-//! is checked against what real hardware needs. What it cannot show is how a real card or a real
+//! A simulated PC: processor, bridges, cards of every Turing kind and of the families after it,
+//! disks with Windows and Linux on them, the firmware's boot entries, keyboard and screen. The whole
+//! program runs on it, from its first line to the start of the system, and every register access is
+//! checked against what real hardware needs. What it cannot show is how a real card or a real
 //! firmware answers.
 
 use crate::uefi::*;
@@ -71,8 +72,15 @@ pub mod model {
         pub cached: bool,
         pub screen_at: Option<u64>,
         pub parts: Vec<Part>,
-        /// The partition the program was started from.
+        /// The partition the program was started from, and its file there.
         pub own: usize,
+        pub own_file: String,
+        /// The firmware's variables: `BootOrder`, `Boot####`.
+        pub vars: HashMap<String, Vec<u8>>,
+        /// RTX 30 and newer: the biggest size the card lists, `1 MB << top`, and where its Resizable
+        /// BAR capability is. `None`: a Turing card.
+        pub native: Option<u32>,
+        pub rebar_at: u32,
         /// Tenths of a second to wait, then the key.
         pub keys: VecDeque<(u32, char)>,
         // Ways to fail.
@@ -80,8 +88,10 @@ pub mod model {
         pub dead: bool,
         pub stuck: bool,
         pub holds_on: bool,
-        pub windows_refuses: bool,
+        pub comes_back: bool,
         pub register_lies: bool,
+        /// The system's start program changes the screen's mode, as GRUB may.
+        pub changes_mode: bool,
         // What happened.
         pub tpl: usize,
         pub memory: HashMap<u64, u32>,
@@ -91,18 +101,27 @@ pub mod model {
         pub opened: Vec<Range>,
         pub writes: usize,
         pub idle: usize,
+        /// The partition, the file and the options of what was started.
         pub started: Option<usize>,
+        pub started_file: Option<String>,
+        pub started_options: Vec<u8>,
         pub big_when_started: bool,
         pub reset: bool,
         pub waiting: bool,
-        pub loaded: Option<usize>,
+        pub loaded: Option<(usize, String)>,
+        /// Whether the screen's mode change was the firmware's own again when it all ended.
+        pub own_mode_change: bool,
     }
 
     thread_local! {
         pub static S: RefCell<Option<M>> = const { RefCell::new(None) };
         pub static DONE: RefCell<Option<Sender<M>>> = const { RefCell::new(None) };
         pub static MODE: std::cell::Cell<*mut GopMode> = const { std::cell::Cell::new(core::ptr::null_mut()) };
+        /// The firmware's one screen, and the address its driver was given for the frame buffer.
+        pub static SCREEN: std::cell::Cell<*mut Gop> = const { std::cell::Cell::new(core::ptr::null_mut()) };
+        pub static DRIVER_FRAME: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
         pub static IO: RefCell<Vec<*mut PciIo>> = const { RefCell::new(Vec::new()) };
+        pub static PROGRAM_IMAGE: std::cell::Cell<*mut LoadedImage> = const { std::cell::Cell::new(core::ptr::null_mut()) };
     }
 
     pub fn with<R>(f: impl FnOnce(&mut M) -> R) -> R {
@@ -111,6 +130,9 @@ pub mod model {
 
     /// The PC is off or Windows has it: the program never goes on.
     pub fn end() -> ! {
+        let screen = SCREEN.get();
+        let own = !screen.is_null() && unsafe { (*screen).set_mode }.map(|f| f as usize) == Some(screen_set_mode as SetMode as usize);
+        with(|m| m.own_mode_change = own);
         let m = S.with(|s| s.borrow_mut().take().expect("a simulated PC"));
         DONE.with(|d| d.borrow().as_ref().expect("a listener").send(m).expect("a listener"));
         loop {
@@ -119,8 +141,16 @@ pub mod model {
     }
 
     impl M {
+        /// Where BAR1's entry of the card's Resizable BAR capability lists its sizes, and its
+        /// control.
+        pub fn sizes_at(&self) -> u32 {
+            if self.native.is_some() { self.rebar_at + 0xc } else { 0xbbc }
+        }
+        pub fn control_at(&self) -> u32 {
+            self.sizes_at() + 4
+        }
         pub fn bar1_size(&self) -> u64 {
-            (1u64 << 20) << (self.f[self.gpu].cfg[&0xbc0] >> 8 & 0x3f)
+            (1u64 << 20) << (self.f[self.gpu].cfg[&self.control_at()] >> 8 & 0x3f)
         }
         /// The function and the offset in one of its BARs an address reaches, through the slot.
         fn reach(&self, at: u64) -> Option<(usize, u32, u64)> {
@@ -141,8 +171,13 @@ pub mod model {
             None
         }
         fn sizes(&self) -> u32 {
-            let v = self.f[self.gpu].cfg[&0x610];
-            let top = if v >> 11 & 1 == 1 && !self.no_size { (v >> 7 & 0xf) + 6 } else { 8 };
+            let top = match self.native {
+                Some(top) => top,
+                None => {
+                    let v = self.f[self.gpu].cfg[&0x610];
+                    if v >> 11 & 1 == 1 && !self.no_size { (v >> 7 & 0xf) + 6 } else { 8 }
+                }
+            };
             (6..=top).fold(0, |s, k| s | 1 << (k + 4))
         }
     }
@@ -217,7 +252,7 @@ pub mod model {
             let raw = f.cfg.get(&off).copied().unwrap_or(0);
             Some(if i == m.gpu {
                 match off {
-                    0xbbc => m.sizes(),
+                    o if o == m.sizes_at() => m.sizes(),
                     0x14 | 0x18 => {
                         let both = (u64::from(f.cfg[&0x18]) << 32 | u64::from(f.cfg[&0x14])) & !(m.bar1_size() - 1);
                         if off == 0x14 { both as u32 | 0xc } else { (both >> 32) as u32 }
@@ -273,7 +308,7 @@ pub mod model {
             } else if i == m.gpu || Some(i) == m.usb {
                 let bar = m.f[i].bars.iter().any(|&(o, _)| o == off || o + 4 == off);
                 match off {
-                    0x610 if i == m.gpu => {
+                    0x610 if i == m.gpu && m.native.is_none() => {
                         if v & !0xf80 != 0x1001 {
                             m.bad.push(format!("0x610 = {v:#x}: more than its size bits"));
                         }
@@ -281,7 +316,7 @@ pub mod model {
                             m.f[i].cfg.insert(off, v);
                         }
                     }
-                    0xbc0 if i == m.gpu => {
+                    o if i == m.gpu && o == m.control_at() => {
                         let size = v >> 8 & 0x3f;
                         if m.sizes() >> (size + 4) & 1 == 0 {
                             m.bad.push(format!("size {size} asked for, which the card does not list"));
@@ -306,9 +341,13 @@ pub mod model {
     }
     pub unsafe extern "efiapi" fn mem_read(io: *mut PciIo, _w: u32, bar: u8, off: u64, _n: usize, p: *mut c_void) -> Status {
         let v = with(|m| {
-            assert_eq!((who(io), bar, off), (m.gpu, 0, 0x10_0ce0), "only the memory size is read there");
+            let at = if m.native.is_some() { 0x11_83a4 } else { 0x10_0ce0 };
+            assert_eq!((who(io), bar, off), (m.gpu, 0, at), "only the memory size is read there");
             if m.register_lies {
                 return 0xbadf_5040;
+            }
+            if m.native.is_some() {
+                return m.card_mb as u32;
             }
             let shift = (0..16).find(|&s| m.card_mb % (1 << s) == 0 && m.card_mb >> s < 64).expect("a size the register can say");
             (m.card_mb >> shift) as u32 * 16 | shift
@@ -430,7 +469,8 @@ pub mod model {
     pub const PART: usize = 0x3000;
     pub const GOP: usize = 0x4000;
     pub const IMAGE: usize = 0x5000;
-    pub const WINDOWS: usize = 0x6000;
+    /// The system's start program, once loaded.
+    pub const PROGRAM: usize = 0x6000;
 
     pub unsafe extern "efiapi" fn locate(_t: u32, g: *const Guid, _k: *mut c_void, n: *mut usize, h: *mut *mut Handle) -> Status {
         let g = unsafe { *g };
@@ -466,16 +506,19 @@ pub mod model {
             unsafe { (&raw mut (*b).configuration).write(root_windows) };
             b.cast()
         } else if g == GRAPHICS_OUTPUT {
-            Box::leak(Box::new(Gop { query_mode: 0, set_mode: 0, blt: 0, mode: MODE.get() })) as *mut Gop as *mut c_void
-        } else if g == LOADED_IMAGE {
-            assert_eq!(h, IMAGE);
-            let own = with(|m| PART + m.own);
-            Box::leak(Box::new(LoadedImage { revision: 0, parent_handle: core::ptr::null_mut(), system_table: core::ptr::null_mut(), device_handle: own as Handle })) as *mut LoadedImage as *mut c_void
+            SCREEN.get().cast()
+        } else if g == LOADED_IMAGE && h == IMAGE {
+            let (own, file) = with(|m| (PART + m.own, m.own_file.clone()));
+            let path: Vec<u8> = [file_node(&file), end_node()].concat();
+            let file_path = Box::leak(path.into_boxed_slice()).as_ptr();
+            Box::leak(Box::new(image_of(own as Handle, file_path))) as *mut LoadedImage as *mut c_void
+        } else if g == LOADED_IMAGE && h == PROGRAM {
+            PROGRAM_IMAGE.get().cast()
         } else if g == SIMPLE_FS && h >= PART && h < PART + 0x100 {
             Box::leak(Box::new(Fs { p: SimpleFs { revision: h as u64, open_volume } })) as *mut Fs as *mut c_void
         } else if g == DEVICE_PATH && h >= PART && h < PART + 0x100 {
-            // A vendor node that holds the partition's number, then the end.
-            Box::leak(Box::new([1u8, 4, 6, 0, (h - PART) as u8, 0, 0x7f, 0xff, 4, 0])).as_mut_ptr().cast()
+            // The disk's controller, the partition, the end.
+            Box::leak([vec![1u8, 1, 6, 0, 0, 0x1d], hd_node(h - PART), end_node()].concat().into_boxed_slice()).as_mut_ptr().cast()
         } else {
             return (1 << 63) | 3;
         };
@@ -483,7 +526,70 @@ pub mod model {
         0
     }
 
-    // Files.
+    fn image_of(device: Handle, file_path: *const u8) -> LoadedImage {
+        LoadedImage {
+            revision: 0,
+            parent_handle: core::ptr::null_mut(),
+            system_table: core::ptr::null_mut(),
+            device_handle: device,
+            file_path,
+            reserved: core::ptr::null_mut(),
+            load_options_size: 0,
+            load_options: core::ptr::null(),
+        }
+    }
+
+    // Device paths.
+    /// A hard-drive node: GPT, the partition's number, a signature that names it.
+    pub fn hd_node(part: usize) -> Vec<u8> {
+        let mut n = vec![0u8; 42];
+        n[..4].copy_from_slice(&[4, 1, 42, 0]);
+        n[4..8].copy_from_slice(&(part as u32 + 1).to_le_bytes());
+        (n[24], n[25]) = (0x5c, part as u8);
+        (n[40], n[41]) = (2, 2);
+        n
+    }
+    pub fn file_node(path: &str) -> Vec<u8> {
+        let text: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let len = 4 + text.len();
+        [vec![4, 4, len as u8, (len >> 8) as u8], text].concat()
+    }
+    pub fn end_node() -> Vec<u8> {
+        vec![0x7f, 0xff, 4, 0]
+    }
+
+    // The firmware's variables.
+    pub unsafe extern "efiapi" fn get_variable(name: *const u16, g: *const Guid, _a: *mut u32, size: *mut usize, data: *mut c_void) -> Status {
+        assert!(unsafe { *g } == GLOBAL_VARIABLE, "only the firmware's own variables are read");
+        let name = unsafe { text_at(name) };
+        let Some(v) = with(|m| m.vars.get(&name).cloned()) else { return NOT_FOUND };
+        unsafe {
+            if *size < v.len() {
+                *size = v.len();
+                return (1 << 63) | 5;
+            }
+            *size = v.len();
+            std::ptr::copy_nonoverlapping(v.as_ptr(), data.cast::<u8>(), v.len());
+        }
+        0
+    }
+    pub unsafe extern "efiapi" fn set_variable(_n: *const u16, _g: *const Guid, _a: u32, _s: usize, _d: *const c_void) -> Status {
+        with(|m| m.bad.push("a firmware variable was written".into()));
+        (1 << 63) | 8
+    }
+    unsafe fn text_at(p: *const u16) -> String {
+        let mut t = Vec::new();
+        let mut p = p;
+        unsafe {
+            while *p != 0 {
+                t.push(*p);
+                p = p.add(1);
+            }
+        }
+        String::from_utf16(&t).unwrap()
+    }
+
+    // Files: FAT does not tell capitals from small letters.
     #[repr(C)]
     struct Fs {
         p: SimpleFs,
@@ -493,10 +599,33 @@ pub mod model {
         f: File,
         part: usize,
         name: Option<String>,
+        /// A folder's next entry.
+        next: usize,
     }
     fn file(part: usize, name: Option<String>) -> *mut File {
-        let f = File { revision: 0, open, close, delete, read: 0, write, get_position: 0, set_position: 0, get_info, set_info: 0, flush };
-        (Box::leak(Box::new(Open { f, part, name })) as *mut Open).cast()
+        let f = File { revision: 0, open, close, delete, read, write, get_position: 0, set_position: 0, get_info, set_info: 0, flush };
+        (Box::leak(Box::new(Open { f, part, name, next: 0 })) as *mut Open).cast()
+    }
+    fn key_of(part: &Part, name: &str) -> Option<String> {
+        part.files.keys().find(|k| k.eq_ignore_ascii_case(name)).cloned()
+    }
+    /// What a folder holds: its names, and whether each is a folder.
+    fn children(part: &Part, dir: &str) -> Vec<(String, bool)> {
+        let prefix = format!("{}\\", dir.to_ascii_lowercase());
+        let mut list: Vec<(String, bool)> = vec![(".".into(), true), ("..".into(), true)];
+        let mut keys: Vec<&String> = part.files.keys().collect();
+        keys.sort();
+        for k in keys {
+            let Some(rest) = k.to_ascii_lowercase().starts_with(&prefix).then(|| &k[prefix.len()..]) else { continue };
+            let (name, deeper) = match rest.find('\\') {
+                Some(i) => (&rest[..i], true),
+                None => (rest, false),
+            };
+            if !list.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) {
+                list.push((name.to_string(), deeper));
+            }
+        }
+        list
     }
     unsafe extern "efiapi" fn open_volume(fs: *mut SimpleFs, f: *mut *mut File) -> Status {
         calm("a partition opened");
@@ -515,16 +644,14 @@ pub mod model {
             let there = with(|m| {
                 let part = &mut m.parts[part];
                 if mode & 2 != 0 && part.read_only {
-                    return false;
+                    return None;
                 }
-                if mode >> 63 == 1 {
-                    part.files.entry(name.clone()).or_default();
+                if mode >> 63 == 1 && key_of(part, &name).is_none() {
+                    part.files.insert(name.clone(), vec![]);
                 }
-                part.files.contains_key(&name)
+                key_of(part, &name).or_else(|| (children(part, &name).len() > 2).then(|| name.clone()))
             });
-            if !there {
-                return NOT_FOUND;
-            }
+            let Some(name) = there else { return NOT_FOUND };
             *f = file(part, Some(name));
         }
         0
@@ -538,6 +665,32 @@ pub mod model {
     unsafe extern "efiapi" fn delete(f: *mut File) -> Status {
         let o = unsafe { &*f.cast::<Open>() };
         with(|m| m.parts[o.part].files.remove(o.name.as_ref().unwrap()));
+        0
+    }
+    unsafe extern "efiapi" fn read(f: *mut File, n: *mut usize, p: *mut c_void) -> Status {
+        let o = unsafe { &mut *f.cast::<Open>() };
+        let list = with(|m| children(&m.parts[o.part], o.name.as_ref().expect("a folder")));
+        let Some((name, folder)) = list.get(o.next) else {
+            unsafe { *n = 0 };
+            return 0;
+        };
+        let text: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let need = 80 + 2 * text.len();
+        unsafe {
+            if *n < need {
+                *n = need;
+                return (1 << 63) | 5;
+            }
+            *n = need;
+            let b = p.cast::<u8>();
+            std::ptr::write_bytes(b, 0, need);
+            b.cast::<u64>().write_unaligned(need as u64);
+            b.add(72).cast::<u64>().write_unaligned(if *folder { 0x10 } else { 0x20 });
+            for (i, c) in text.iter().enumerate() {
+                b.add(80 + 2 * i).cast::<u16>().write_unaligned(*c);
+            }
+        }
+        o.next += 1;
         0
     }
     unsafe extern "efiapi" fn write(f: *mut File, n: *mut usize, p: *const c_void) -> Status {
@@ -564,19 +717,48 @@ pub mod model {
     // Programs.
     pub unsafe extern "efiapi" fn load_image(_b: u8, parent: Handle, path: *const c_void, _s: *const c_void, _n: usize, h: *mut Handle) -> Status {
         assert_eq!(parent as usize, IMAGE);
-        let p = path.cast::<u8>();
+        let mut p = path.cast::<u8>();
+        let (mut part, mut name) = (None, Vec::new());
         unsafe {
-            let part = usize::from(*p.add(4));
-            assert_eq!((*p.add(6), *p.add(7)), (4, 4), "a file node after the partition's");
-            let len = usize::from(*p.add(8)) | usize::from(*p.add(9)) << 8;
-            let name: Vec<u16> = (0..(len - 4) / 2).map(|i| p.add(10 + 2 * i).cast::<u16>().read_unaligned()).collect();
-            let name = String::from_utf16(&name[..name.len() - 1]).unwrap();
-            assert_eq!((*p.add(6 + len), *p.add(7 + len)), (0x7f, 0xff), "the path's end");
-            if !with(|m| m.parts[part].files.contains_key(&name)) {
-                return NOT_FOUND;
+            // The partition's own path, the file, the end.
+            loop {
+                let (kind, sub) = (*p, *p.add(1));
+                let len = usize::from(p.add(2).cast::<u16>().read_unaligned());
+                match (kind, sub) {
+                    (0x7f, 0xff) => break,
+                    (4, 1) => {
+                        assert_eq!(*p.add(24), 0x5c, "a partition of this PC");
+                        part = Some(usize::from(*p.add(25)));
+                    }
+                    (4, 4) => {
+                        assert!(part.is_some(), "the file after its partition");
+                        name.extend((0..(len - 4) / 2).map(|i| p.add(4 + 2 * i).cast::<u16>().read_unaligned()).take_while(|&c| c != 0));
+                    }
+                    (1, 1) => {}
+                    _ => panic!("a device path node {kind}/{sub}"),
+                }
+                p = p.add(len);
             }
-            with(|m| m.loaded = Some(part));
-            *h = WINDOWS as Handle;
+        }
+        let (part, name) = (part.expect("a partition"), String::from_utf16(&name).unwrap());
+        let found = with(|m| key_of(&m.parts[part], &name).map(|k| m.parts[part].files[&k].clone()));
+        match found {
+            None => return NOT_FOUND,
+            Some(bytes) if bytes == b"bad" => return (1 << 63) | 1,
+            Some(_) => {}
+        }
+        with(|m| m.loaded = Some((part, name)));
+        PROGRAM_IMAGE.set(Box::leak(Box::new(image_of((PART + part) as Handle, core::ptr::null()))));
+        unsafe { *h = PROGRAM as Handle };
+        0
+    }
+    /// As a firmware's screen driver: the mode, and the frame buffer where the PCI bus driver
+    /// put the card's BAR at the start, which is all it knows.
+    pub unsafe extern "efiapi" fn screen_set_mode(gop: *mut Gop, number: u32) -> Status {
+        unsafe {
+            let m = (*gop).mode;
+            (*m).mode = number;
+            (*m).frame_buffer_base = DRIVER_FRAME.get();
         }
         0
     }
@@ -584,11 +766,23 @@ pub mod model {
         0
     }
     pub unsafe extern "efiapi" fn start_image(h: Handle, _n: *mut usize, _d: *mut *mut u16) -> Status {
-        assert_eq!(h as usize, WINDOWS);
-        calm("Windows started");
+        assert_eq!(h as usize, PROGRAM);
+        calm("a system started");
+        if with(|m| m.changes_mode) {
+            let screen = SCREEN.get();
+            assert_eq!(unsafe { ((*screen).set_mode.expect("a mode change"))(screen, 0) }, 0);
+        }
         let frame = MODE.get();
+        let image = unsafe { &*PROGRAM_IMAGE.get() };
+        let options = if image.load_options.is_null() {
+            vec![]
+        } else {
+            unsafe { std::slice::from_raw_parts(image.load_options.cast::<u8>(), image.load_options_size as usize) }.to_vec()
+        };
         with(|m| {
-            m.started = m.loaded;
+            m.started = m.loaded.as_ref().map(|l| l.0);
+            m.started_file = m.loaded.as_ref().map(|l| l.1.clone());
+            m.started_options = options;
             let f = &m.f[m.gpu];
             m.big_when_started = m.bar1_size() > 256 << 20;
             let (b, s) = (f.bar(0x14), m.bar1_size());
@@ -606,20 +800,20 @@ pub mod model {
             }
             for (i, r) in spans.iter().enumerate() {
                 if !slot.holds(r) || r.base % (r.limit - r.base + 1) != 0 {
-                    bad.push(format!("Windows gets {r:x?}, outside the slot's {slot:x?} or crooked"));
+                    bad.push(format!("the system gets {r:x?}, outside the slot's {slot:x?} or crooked"));
                 }
                 if spans[..i].iter().any(|o| o.meets(r)) {
-                    bad.push(format!("Windows gets two windows over each other at {r:x?}"));
+                    bad.push(format!("the system gets two windows over each other at {r:x?}"));
                 }
             }
             if !f.on() {
-                bad.push("Windows gets a card that does not answer".into());
+                bad.push("the system gets a card that does not answer".into());
             }
             if m.memory.get(&0) == Some(&MARK) {
                 bad.push("the mark is still on the first pixel".into());
             }
             if m.f[m.slot].cfg[&0x3c] & 1 << 19 == 0 && m.f[m.slot].cfg[&0x3000] != 0 {
-                bad.push("Windows gets a slot without the old VGA addresses".into());
+                bad.push("the system gets a slot without the old VGA addresses".into());
             }
             if m.big_when_started {
                 if slot.base < FOUR_GB || slot.base < m.memory_end {
@@ -637,17 +831,17 @@ pub mod model {
                 if let Some(home) = m.screen_at {
                     let now = unsafe { (*frame).frame_buffer_base };
                     if m.reach(now).is_none() || now == home && home < FOUR_GB {
-                        bad.push(format!("Windows draws its start screen at {now:#x}, where nothing is"));
+                        bad.push(format!("the system draws its start screen at {now:#x}, where nothing is"));
                     }
                 }
                 let saved = m.parts[m.own].files.get("\\scorpions-rebar.txt").map(|t| String::from_utf8_lossy(t).into_owned());
-                if m.writes > 0 && !m.parts[m.own].read_only && !saved.is_some_and(|t| t.contains("step: Windows is started")) {
-                    bad.push("the report was not saved before Windows".into());
+                if m.writes > 0 && !m.parts[m.own].read_only && !saved.is_some_and(|t| t.contains("step: the system is started")) {
+                    bad.push("the report was not saved before the system started".into());
                 }
             }
             m.bad.extend(bad);
         });
-        if with(|m| m.windows_refuses) {
+        if with(|m| m.comes_back) {
             return 14;
         }
         end()
@@ -712,6 +906,8 @@ fn boot(m: M) -> (M, M, u64) {
             let mode = Box::leak(Box::new(GopMode { max_mode: 1, mode: 0, info, size_of_info: 36, frame_buffer_base: m.screen_at.unwrap_or(0), frame_buffer_size: 1920 * 1080 * 4 })) as *mut GopMode;
             frame_send.send(mode as usize).unwrap();
             MODE.set(mode);
+            DRIVER_FRAME.set(m.screen_at.unwrap_or(0));
+            SCREEN.set(Box::leak(Box::new(Gop { query_mode: 0, set_mode: Some(screen_set_mode), blt: 0, mode })));
             IO.with(|l| {
                 *l.borrow_mut() = (0..m.f.len())
                     .map(|i| {
@@ -749,8 +945,8 @@ fn boot(m: M) -> (M, M, u64) {
                 (&raw mut (*boot).set_watchdog_timer).write(watchdog);
                 (&raw mut (*boot).disconnect_controller).write(let_go);
                 (&raw mut (*boot).locate_handle_buffer).write(locate);
-                (&raw mut (*run).get_variable).write(std::mem::transmute::<usize, _>(1));
-                (&raw mut (*run).set_variable).write(std::mem::transmute::<usize, _>(1));
+                (&raw mut (*run).get_variable).write(get_variable);
+                (&raw mut (*run).set_variable).write(set_variable);
                 (&raw mut (*run).reset_system).write(reset);
             }
             let vendor: &[u16] = Box::leak("Simulated".encode_utf16().chain([0]).collect::<Vec<_>>().into_boxed_slice());
@@ -846,7 +1042,39 @@ const CARDS: [(u32, &str, u64, bool); 26] = [
     (0x21c4, "GTX 1660 Super", 6144, false),
 ];
 
+/// RTX 30 and newer: device id, name, memory in MB, the biggest size its capability lists
+/// (`1 MB << top`), where that capability is. Where it is differs between chips; the program follows
+/// the list of capabilities, so the place does not matter, and the simulated cards have two.
+const NATIVE: [(u32, &str, u64, u32, u32); 25] = [
+    (0x2204, "RTX 3090", 24576, 15, 0xbb0),
+    (0x2206, "RTX 3080", 10240, 14, 0xbb0),
+    (0x2208, "RTX 3080 Ti", 12288, 14, 0xbb0),
+    (0x2230, "RTX A6000", 49152, 16, 0xbb0),
+    (0x2414, "RTX 3060 Ti (GA103)", 8192, 13, 0xbb0),
+    (0x2484, "RTX 3070", 8192, 13, 0xbb0),
+    (0x2486, "RTX 3060 Ti", 8192, 13, 0xbb0),
+    (0x2503, "RTX 3060", 12288, 14, 0xbb0),
+    (0x2507, "RTX 3050", 8192, 13, 0xbb0),
+    (0x2582, "RTX 3050 (GA107)", 8192, 13, 0xbb0),
+    (0x2684, "RTX 4090", 24576, 15, 0xbb0),
+    (0x2704, "RTX 4080", 16384, 14, 0xbb0),
+    (0x2782, "RTX 4070 Ti", 12288, 14, 0xbb0),
+    (0x2786, "RTX 4070", 12288, 14, 0xbb0),
+    (0x2803, "RTX 4060 Ti", 8192, 13, 0xbb0),
+    (0x2805, "RTX 4060 Ti 16 GB", 16384, 14, 0xbb0),
+    (0x2882, "RTX 4060", 8192, 13, 0xbb0),
+    (0x28a0, "RTX 4060 laptop", 8192, 13, 0xbb0),
+    (0x2b85, "RTX 5090", 32768, 15, 0x134),
+    (0x2c02, "RTX 5080", 16384, 14, 0x134),
+    (0x2c05, "RTX 5070 Ti", 16384, 14, 0x134),
+    (0x2d04, "RTX 5060 Ti", 16384, 14, 0x134),
+    (0x2d05, "RTX 5060", 8192, 13, 0x134),
+    (0x2d83, "RTX 5050", 8192, 13, 0x134),
+    (0x2f04, "RTX 5070", 12288, 14, 0x134),
+];
+
 const WINDOWS_FILE: &str = "\\EFI\\Microsoft\\Boot\\bootmgfw.efi";
+const OWN_FILE: &str = "\\EFI\\BOOT\\BOOTX64.EFI";
 const REPORT_FILE: &str = "\\scorpions-rebar.txt";
 const FAILED_FILE: &str = "\\scorpions-rebar-failed.txt";
 
@@ -953,9 +1181,10 @@ fn pc(board: Board, card: (u32, &str, u64, bool)) -> M {
             _ => Some(b1),
         },
         parts: vec![
-            Part { label: "SCORPION", mb: 1000, ..Part::default() },
+            Part { files: HashMap::from([(OWN_FILE.to_string(), vec![1])]), label: "SCORPION", mb: 1000, ..Part::default() },
             Part { files: HashMap::from([(WINDOWS_FILE.to_string(), vec![1])]), label: "SYSTEM", mb: 100, ..Part::default() },
         ],
+        own_file: OWN_FILE.into(),
         tpl: 4,
         memory: HashMap::from([(0, 0x0011_2233)]),
         ..M::default()
@@ -964,6 +1193,66 @@ fn pc(board: Board, card: (u32, &str, u64, bool)) -> M {
 
 fn mine() -> (u32, &'static str, u64, bool) {
     CARDS[7]
+}
+
+/// The same PC with an RTX 30 or newer card: no USB controller, no size register, its capability
+/// in a list of three.
+fn native_pc(board: Board, card: (u32, &str, u64, u32, u32)) -> M {
+    let (id, name, mb, top, at) = card;
+    let mut m = pc(board, (id, name, mb, false));
+    let f = &mut m.f[m.gpu];
+    for o in [0x600, 0x604, 0x60c, 0x610, 0xbb0, 0xbc0] {
+        f.cfg.remove(&o);
+    }
+    let mid = 0x250;
+    f.cfg.insert(0x100, mid << 20 | 0x1_0002);
+    f.cfg.insert(mid, at << 20 | 0x1_0004);
+    f.cfg.insert(at, 0x1_0015);
+    // Entries for BAR0 (16 MB; three entries), BAR1 (256 MB; its sizes are the model's), BAR3 (32 MB).
+    f.cfg.insert(at + 4, 1 << 8);
+    f.cfg.insert(at + 8, 4 << 8 | 3 << 5);
+    f.cfg.insert(at + 0x10, 8 << 8 | 1);
+    f.cfg.insert(at + 0x14, 1 << 9);
+    f.cfg.insert(at + 0x18, 5 << 8 | 3);
+    (m.native, m.rebar_at) = (Some(top), at);
+    m
+}
+
+fn rtx_3080() -> (u32, &'static str, u64, u32, u32) {
+    NATIVE[1]
+}
+
+/// Linux's start files, as a distribution puts them in its folder.
+fn linux(m: &mut M, part: usize, folder: &str, files: &[&str]) {
+    for f in files {
+        m.parts[part].files.insert(format!("\\EFI\\{folder}\\{f}"), vec![1]);
+    }
+}
+
+/// An EFI_LOAD_OPTION: on or off, its name, its device path, what the firmware hands on.
+fn load_option(on: bool, name: &str, path: &[Vec<u8>], data: &[u8]) -> Vec<u8> {
+    let path: Vec<u8> = path.concat();
+    let mut v = vec![];
+    v.extend(u32::from(on).to_le_bytes());
+    v.extend((path.len() as u16).to_le_bytes());
+    v.extend(name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+    v.extend(path);
+    v.extend(data);
+    v
+}
+
+/// The firmware's entries, in its order.
+fn entries(m: &mut M, list: &[(u16, Vec<u8>)]) {
+    m.vars.insert("BootOrder".into(), list.iter().flat_map(|(n, _)| n.to_le_bytes()).collect());
+    for (n, v) in list {
+        if !v.is_empty() {
+            m.vars.insert(format!("Boot{n:04X}"), v.clone());
+        }
+    }
+}
+
+fn utf16(s: &str) -> Vec<u8> {
+    s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
 }
 
 /// Everything is as it was: registers, card memory, the screen's address.
@@ -993,6 +1282,7 @@ fn every_card_on_every_board_gets_its_window() {
             let name = format!("{board:?}, {}", card.1);
             assert!(after.bad.is_empty(), "{name}: {:#?}\n{}", after.bad, after.text);
             assert_eq!(after.started, Some(1), "{name}: Windows did not start\n{}", after.text);
+            assert_eq!(after.f[after.gpu].cfg[&0xbc0] >> 8 & 0x3f, after.bar1_size().trailing_zeros() - 20);
             let got = after.bar1_size() >> 20;
             let want = card.2.next_power_of_two();
             // 36 address bits are 64 GB for everything: there 32 GB have no room.
@@ -1028,7 +1318,7 @@ fn every_failure_puts_everything_back() {
         ("the card lists no bigger size", |m| m.no_size = true, "does not offer that size"),
         ("the new address is dead", |m| m.dead = true, "did not answer at the new address"),
         ("the USB driver holds on", |m| m.holds_on = true, "did not let go"),
-        ("Windows comes back", |m| m.windows_refuses = true, "Windows did not start"),
+        ("Windows comes back", |m| m.comes_back = true, "Windows did not start"),
     ];
     for board in BOARDS {
         for (name, change, says) in ways {
@@ -1054,7 +1344,7 @@ fn every_failure_puts_everything_back() {
 #[test]
 fn a_register_that_does_not_go_back_restarts_the_pc() {
     let mut m = pc(Board::RyzenLow, mine());
-    (m.stuck, m.windows_refuses) = (true, true);
+    (m.stuck, m.comes_back) = (true, true);
     let (_, after, _) = boot(m);
     clean(&after);
     assert!(after.reset && after.text.contains("The PC restarts"), "{}", after.text);
@@ -1095,8 +1385,8 @@ fn normal_windows_and_the_report_change_nothing() {
 fn a_pc_it_does_not_know_is_left_alone_and_windows_starts_as_always() {
     type Change = fn(&mut M);
     let ways: [(&str, Change, &str); 13] = [
-        ("an RTX 3060", |m| set(m, 0, 0x2503_10de), "not from the RTX 20 or GTX 16 series"),
-        ("a GTX 1080", |m| set(m, 0, 0x1b80_10de), "not from the RTX 20 or GTX 16 series"),
+        ("a GTX 1080", |m| set(m, 0, 0x1b80_10de), "not from a series this program knows"),
+        ("an H100 without a screen", |m| set(m, 0, 0x2331_10de), "not from a series this program knows"),
         ("an AMD card", |m| set(m, 0, 0x73bf_1002), "no NVIDIA graphics card"),
         ("no size register", |m| set(m, 0x60c, 0x1001), "does not have the size register"),
         ("another vendor block", |m| set(m, 0x604, 0x0241_0002), "does not have the size register"),
@@ -1184,7 +1474,7 @@ fn windows_is_found_and_chosen() {
     m.parts[1].files.clear();
     let (before, after, frame) = boot(m);
     clean(&after);
-    assert!(after.text.contains("No Windows that starts through UEFI") && after.waiting);
+    assert!(after.text.contains("No Windows or Linux that starts through UEFI") && after.waiting);
     assert_eq!(after.writes, 0);
     untouched(&before, &after, frame);
     // Two: this program's own partition first, the other by its key.
@@ -1197,7 +1487,7 @@ fn windows_is_found_and_chosen() {
     let (_, after, _) = boot(m);
     clean(&after);
     assert_eq!(after.started, Some(1));
-    assert!(after.text.contains("2  100 MB SYSTEM"), "{}", after.text);
+    assert!(after.text.contains("2  Windows, 100 MB SYSTEM"), "{}", after.text);
 }
 
 #[test]
@@ -1212,4 +1502,449 @@ fn the_memory_register_is_read_right() {
         assert_eq!(memory_of(v), None, "{v:#x}");
     }
     assert_eq!(wanted(None), 13);
+}
+
+// RTX 30 and newer.
+
+#[test]
+fn every_newer_card_on_every_board_gets_its_window() {
+    for board in BOARDS {
+        for card in NATIVE {
+            let (before, after, _) = boot(native_pc(board, card));
+            let name = format!("{board:?}, {}", card.1);
+            assert!(after.bad.is_empty(), "{name}: {:#?}\n{}", after.bad, after.text);
+            assert_eq!(after.started, Some(1), "{name}: Windows did not start\n{}", after.text);
+            // 36 address bits are 64 GB for everything: a 48 GB card's 16 GB at least have no room.
+            if board == Board::IntelOld && card.2 > 32768 {
+                assert!(after.text.contains("no free place") && after.writes == 0, "{name}\n{}", after.text);
+                continue;
+            }
+            assert!(after.text.contains(&format!("Card: {}", crate::card::family(card.0 as u16).unwrap().name)), "{name}\n{}", after.text);
+            let got = after.bar1_size() >> 20;
+            let want = card.2.next_power_of_two();
+            if board == Board::IntelOld && want > 8192 {
+                assert!(got >= want / 4, "{name}: {got} MB");
+            } else {
+                assert_eq!(got, want, "{name}\n{}", after.text);
+            }
+            // Nothing of Turing's: no size register, no USB controller let go of.
+            assert!(!after.f[after.gpu].cfg.contains_key(&0x610) && after.usb_let_go == 0, "{name}");
+            steps_stay_inside(&before, &after);
+        }
+    }
+}
+
+#[test]
+fn a_newer_card_gets_only_a_size_it_lists() {
+    // 12 GB, but the card lists 8 GB at most: 8 GB.
+    let (_, after, _) = boot(native_pc(Board::RyzenLow, (0x2503, "RTX 3060", 12288, 13, 0xbb0)));
+    clean(&after);
+    assert_eq!(after.bar1_size(), 8 << 30, "{}", after.text);
+    // 8 GB, and it lists up to 64 GB: 8 GB, the first that holds all of it.
+    let (_, after, _) = boot(native_pc(Board::RyzenLow, (0x2882, "RTX 4060", 8192, 16, 0xbb0)));
+    clean(&after);
+    assert_eq!(after.bar1_size(), 8 << 30, "{}", after.text);
+    // The memory register makes no sense: the biggest it lists.
+    let mut m = native_pc(Board::Intel, (0x2b85, "RTX 5090", 32768, 15, 0x134));
+    m.register_lies = true;
+    let (_, after, _) = boot(m);
+    clean(&after);
+    assert_eq!(after.bar1_size(), 32 << 30, "{}", after.text);
+}
+
+#[test]
+fn a_newer_card_without_big_sizes_is_left_alone() {
+    // An early RTX 3080 whose firmware came before Resizable BAR: 256 MB at most.
+    for board in BOARDS {
+        let (before, after, frame) = boot(native_pc(board, (0x2206, "RTX 3080", 10240, 8, 0xbb0)));
+        assert!(after.bad.is_empty(), "{board:?}: {:#?}", after.bad);
+        assert!(after.text.contains(crate::card::SMALL), "{board:?}:\n{}", after.text);
+        assert!(after.parts[0].files[REPORT_FILE].windows(crate::card::SMALL.len()).any(|w| w == crate::card::SMALL.as_bytes()));
+        assert_eq!((after.writes, after.started), (0, Some(1)));
+        untouched(&before, &after, frame);
+    }
+}
+
+#[test]
+fn a_newer_card_without_the_capability_is_left_alone() {
+    let mut m = native_pc(Board::RyzenHigh, rtx_3080());
+    let g = m.gpu;
+    m.f[g].cfg.insert(0x250, 0x1_0004);
+    let (before, after, frame) = boot(m);
+    clean(&after);
+    assert!(after.text.contains("no Resizable BAR entry for its big window"), "{}", after.text);
+    assert_eq!((after.writes, after.started), (0, Some(1)));
+    untouched(&before, &after, frame);
+}
+
+#[test]
+fn a_newer_card_whose_board_gave_the_window_already_is_left_alone() {
+    for board in BOARDS {
+        let (_, m, frame) = boot(native_pc(board, rtx_3080()));
+        let mut m = M { tpl: 4, started: None, loaded: None, writes: 0, text: String::new(), opened: vec![], keys: VecDeque::new(), ..m };
+        m.screen_at = m.screen_at.map(|_| frame);
+        let (before, after, frame) = boot(m);
+        clean(&after);
+        assert!(after.text.contains("Resizable BAR is on already"), "{board:?}: {}", after.text);
+        assert_eq!((after.writes, after.started), (0, Some(1)));
+        untouched(&before, &after, frame);
+    }
+}
+
+#[test]
+fn a_newer_card_that_fails_puts_everything_back() {
+    for board in BOARDS {
+        for dead in [false, true] {
+            // With the card above 4 GB already a dead address cannot be told from its own.
+            if dead && board != Board::RyzenLow {
+                continue;
+            }
+            let mut m = native_pc(board, NATIVE[18]);
+            (m.dead, m.comes_back) = (dead, !dead);
+            let (before, after, frame) = boot(m);
+            assert!(after.bad.is_empty(), "{board:?}: {:#?}\n{}", after.bad, after.text);
+            let says = if dead { "did not answer at the new address" } else { "Windows did not start" };
+            assert!(after.text.contains(says) && after.text.contains("Everything was put back"), "{board:?}:\n{}", after.text);
+            untouched(&before, &after, frame);
+            assert!(after.parts[0].files.contains_key(FAILED_FILE));
+        }
+    }
+}
+
+#[test]
+fn a_newer_card_changes_nothing_for_normal_and_the_report() {
+    for key in ['n', 'r'] {
+        let (before, after, frame) = boot(M { keys: VecDeque::from([(3, key)]), ..native_pc(Board::Intel, NATIVE[10]) });
+        clean(&after);
+        assert_eq!(after.writes, 0);
+        untouched(&before, &after, frame);
+        assert_eq!(after.started, (key == 'n').then_some(1));
+    }
+}
+
+// Windows and Linux.
+
+#[test]
+fn linux_alone_starts_with_the_window() {
+    for (folder, files, title) in [
+        ("ubuntu", &["shimx64.efi", "grubx64.efi", "grub.cfg"][..], "ubuntu"),
+        ("arch", &["grubx64.efi"][..], "arch"),
+        ("systemd", &["systemd-bootx64.efi"][..], "systemd-boot"),
+    ] {
+        for native in [false, true] {
+            let mut m = if native { native_pc(Board::RyzenHigh, rtx_3080()) } else { pc(Board::RyzenHigh, mine()) };
+            m.parts[1].files.clear();
+            m.parts[1].label = "";
+            linux(&mut m, 1, folder, files);
+            let (_, after, _) = boot(m);
+            clean(&after);
+            assert!(after.big_when_started, "{folder}:\n{}", after.text);
+            assert_eq!(after.started_file.as_deref(), Some(format!("\\EFI\\{folder}\\{}", files[0]).as_str()));
+            assert!(after.text.contains(&format!("ENTER  {title} with the big window")), "{}", after.text);
+            assert!(after.text.contains(&format!("Starting {title} with the window")), "{}", after.text);
+            let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
+            assert!(report.contains(&format!("found: \\EFI\\{folder}\\{}", files[0])) && report.contains("(Linux)"), "{report}");
+        }
+    }
+}
+
+#[test]
+fn windows_and_linux_side_by_side_ask_which_one() {
+    for apart in [false, true] {
+        let mut m = pc(Board::Intel, mine());
+        if apart {
+            m.parts.push(Part { label: "", mb: 512, ..Part::default() });
+        }
+        let at = m.parts.len() - 1;
+        linux(&mut m, at, "ubuntu", &["shimx64.efi", "grubx64.efi"]);
+        // No key: the first, Windows, after both waits.
+        let (_, after, _) = boot(m.clone());
+        clean(&after);
+        assert!(after.text.contains("This PC can start: Windows, ubuntu.") && after.text.contains("Which one?"), "{}", after.text);
+        assert_eq!((after.started, after.big_when_started), (Some(1), true));
+        // ENTER, then 2: ubuntu with the window.
+        let (_, after, _) = boot(M { keys: VecDeque::from([(3, '\r'), (3, '2')]), ..m.clone() });
+        clean(&after);
+        assert_eq!((after.started, after.started_file.as_deref(), after.big_when_started), (Some(at), Some("\\EFI\\ubuntu\\shimx64.efi"), true));
+        // N, then 2: ubuntu as always.
+        let (before, after, frame) = boot(M { keys: VecDeque::from([(3, 'n'), (3, '2')]), ..m.clone() });
+        clean(&after);
+        assert_eq!((after.started, after.writes), (Some(at), 0));
+        assert!(after.text.contains("Starting ubuntu as always"), "{}", after.text);
+        untouched(&before, &after, frame);
+        // R: both in the report, nothing started.
+        let (before, after, frame) = boot(M { keys: VecDeque::from([(3, 'r')]), ..m });
+        clean(&after);
+        untouched(&before, &after, frame);
+        let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
+        assert!(report.contains("systems to start: 2") && report.contains("bootmgfw.efi") && report.contains("shimx64.efi"), "{report}");
+        assert_eq!(after.started, None);
+    }
+}
+
+#[test]
+fn the_firmwares_own_boot_order_is_followed() {
+    let mut m = pc(Board::RyzenLow, mine());
+    m.parts[1].label = "ESP";
+    linux(&mut m, 1, "ubuntu", &["shimx64.efi", "grubx64.efi"]);
+    m.parts[1].files.insert(OWN_FILE.into(), vec![1]);
+    m.parts.push(Part { label: "BOOT", mb: 1024, ..Part::default() });
+    m.parts[2].files.insert("\\vmlinuz-linux".into(), vec![1]);
+    let windows_data = b"WINDOWS\0\x01\0\0\0\x88\0\0\0x".to_vec();
+    let arch_data = utf16("root=UUID=0a1b rw initrd=\\initramfs-linux.img");
+    let file = |part: usize, path: &str| vec![hd_node(part), file_node(path), end_node()];
+    entries(&mut m, &[
+        // The stick's own entry, as some firmwares make one: no file named.
+        (0x0005, load_option(true, "UEFI: USB stick", &[vec![1, 1, 6, 0, 0, 0x14], hd_node(0), end_node()], &[])),
+        (0x0003, load_option(true, "ubuntu", &file(1, "\\EFI\\ubuntu\\shimx64.efi"), &[])),
+        (0x0000, load_option(true, "Scorpion's Rebar", &file(0, OWN_FILE), &[])),
+        (0x0001, load_option(true, "Windows Boot Manager", &file(1, WINDOWS_FILE), &windows_data)),
+        (0x0004, load_option(false, "old fedora", &file(1, "\\EFI\\fedora\\shimx64.efi"), &[])),
+        (0x0006, load_option(true, "debian", &file(1, "\\EFI\\debian\\shimx64.efi"), &[])),
+        (0x0007, load_option(true, "Arch Linux", &file(2, "\\vmlinuz-linux"), &arch_data)),
+        (0x0002, load_option(true, "elsewhere", &file(7, "\\EFI\\x\\grubx64.efi"), &[])),
+        (0x0009, load_option(true, "UEFI OS", &file(1, "\\EFI\\BOOT\\BOOTX64.EFI"), &[])),
+        (0x000a, load_option(true, "UEFI Shell", &[vec![4, 7, 20, 0], vec![0; 16], end_node()], &[])),
+        (0x0008, vec![]),
+    ]);
+    // No key: the firmware's first, ubuntu, with nothing handed on.
+    let (_, after, _) = boot(m.clone());
+    clean(&after);
+    assert_eq!((after.started_file.as_deref(), after.big_when_started), (Some("\\EFI\\ubuntu\\shimx64.efi"), true), "{}", after.text);
+    assert!(after.started_options.is_empty());
+    assert!(after.text.contains("This PC can start: ubuntu, Windows, Arch Linux."), "{}", after.text);
+    let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
+    for line in [
+        "BootOrder: 0005 0003 0000 0001 0004 0006 0007 0002 0009 000A 0008",
+        "Boot0005 \"UEFI: USB stick\": names no file",
+        "Boot0003 \"ubuntu\" \\EFI\\ubuntu\\shimx64.efi: taken",
+        "Boot0000 \"Scorpion's Rebar\" \\EFI\\BOOT\\BOOTX64.EFI: this program itself",
+        "Boot0001 \"Windows Boot Manager\" \\EFI\\Microsoft\\Boot\\bootmgfw.efi: taken",
+        "Boot0004 \"old fedora\" \\EFI\\fedora\\shimx64.efi: turned off",
+        "Boot0006 \"debian\" \\EFI\\debian\\shimx64.efi: its file is not there",
+        "Boot0007 \"Arch Linux\" \\vmlinuz-linux: taken",
+        "Boot0002 \"elsewhere\" \\EFI\\x\\grubx64.efi: on a disk the firmware does not show",
+        "Boot0009 \"UEFI OS\" \\EFI\\BOOT\\BOOTX64.EFI: taken",
+        "Boot000A \"UEFI Shell\": names no file",
+        "left out: \"UEFI OS\" \\EFI\\BOOT\\BOOTX64.EFI, a copy of the system beside it",
+        "Boot0008: not readable",
+        "systems to start: 3",
+        "  1  ubuntu (Linux): \\EFI\\ubuntu\\shimx64.efi, 100 MB ESP, Boot0003\r\n",
+        "  2  Windows Boot Manager (Windows): \\EFI\\Microsoft\\Boot\\bootmgfw.efi, 100 MB ESP, Boot0001, 17 bytes of options",
+        "  3  Arch Linux (Linux): \\vmlinuz-linux, 1024 MB BOOT, Boot0007, 92 bytes of options",
+    ] {
+        assert!(report.contains(line), "{line}\n{report}");
+    }
+    // ENTER, 3: Arch, with the kernel's command line from its entry.
+    let (_, after, _) = boot(M { keys: VecDeque::from([(3, '\r'), (3, '3')]), ..m.clone() });
+    clean(&after);
+    assert_eq!((after.started, after.started_file.as_deref(), after.big_when_started), (Some(2), Some("\\vmlinuz-linux"), true));
+    assert_eq!(after.started_options, arch_data);
+    // N, 2: Windows as always, with what the firmware hands it.
+    let (before, after, frame) = boot(M { keys: VecDeque::from([(3, 'N'), (3, '2')]), ..m });
+    clean(&after);
+    assert_eq!((after.started_file.as_deref(), after.writes), (Some(WINDOWS_FILE), 0));
+    assert_eq!(after.started_options, windows_data);
+    untouched(&before, &after, frame);
+}
+
+#[test]
+fn a_disks_own_fallback_program_stands_only_where_nothing_else_does() {
+    let mut m = pc(Board::Intel, mine());
+    m.parts[1].files.insert(OWN_FILE.into(), vec![1]);
+    m.parts.push(Part { label: "OTHER", mb: 300, ..Part::default() });
+    m.parts[2].files.insert(OWN_FILE.into(), vec![1]);
+    let file = |part: usize| vec![hd_node(part), file_node("\\EFI\\Boot\\bootx64.efi"), end_node()];
+    entries(&mut m, &[(1, load_option(true, "UEFI OS", &file(1), &[])), (2, load_option(true, "UEFI OS 2", &file(2), &[]))]);
+    let (_, after, _) = boot(M { keys: VecDeque::from([(3, 'r')]), ..m });
+    clean(&after);
+    let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
+    assert!(report.contains("systems to start: 2") && report.contains("1  UEFI OS 2 (Other)") && report.contains("2  Windows (Windows)"), "{report}");
+    assert!(after.text.contains("This PC can start: UEFI OS 2, Windows."), "{}", after.text);
+}
+
+#[test]
+fn a_linux_that_fails_leaves_everything_as_it_was() {
+    // Its start program does not load: nothing is changed.
+    let mut m = native_pc(Board::RyzenHigh, rtx_3080());
+    m.parts[1].files.clear();
+    linux(&mut m, 1, "fedora", &["shimx64.efi"]);
+    m.parts[1].files.insert("\\EFI\\fedora\\shimx64.efi".into(), b"bad".to_vec());
+    let (before, after, frame) = boot(m.clone());
+    clean(&after);
+    assert!(after.text.contains("fedora was not started: its start program did not load. Nothing was changed."), "{}", after.text);
+    assert!(after.waiting);
+    assert_eq!(after.writes, 0);
+    untouched(&before, &after, frame);
+    // It comes back: all of it is put back, and the next start waits for a key.
+    m.parts[1].files.insert("\\EFI\\fedora\\shimx64.efi".into(), vec![1]);
+    m.comes_back = true;
+    let (before, after, frame) = boot(m);
+    clean(&after);
+    assert!(after.text.contains("It did not work: Linux did not start. Everything was put back."), "{}", after.text);
+    untouched(&before, &after, frame);
+    assert!(after.parts[0].files.contains_key(FAILED_FILE));
+}
+
+#[test]
+fn neither_windows_nor_linux_changes_nothing() {
+    for key in ['\r', 'n', 'r'] {
+        let mut m = native_pc(Board::Intel, rtx_3080());
+        m.parts[1].files.clear();
+        m.parts[1].files.insert("\\EFI\\tools\\memtest.efi".into(), vec![1]);
+        m.keys.push_back((3, key));
+        let (before, after, frame) = boot(m);
+        clean(&after);
+        assert!(after.text.contains("No Windows or Linux that starts through UEFI was found on this PC."), "{}", after.text);
+        assert_eq!((after.writes, after.started), (0, None));
+        assert!(after.waiting || key == 'r' && after.text.contains("Nothing was changed"), "{key:?}:\n{}", after.text);
+        untouched(&before, &after, frame);
+    }
+}
+
+// RTX 20 and GTX 16 with Linux.
+
+#[test]
+fn every_rtx_20_and_gtx_16_card_on_every_board_starts_linux_with_the_window() {
+    for board in BOARDS {
+        for card in CARDS {
+            let mut m = pc(board, card);
+            m.parts[1].files.clear();
+            linux(&mut m, 1, "ubuntu", &["shimx64.efi", "grubx64.efi"]);
+            // GRUB sets its own screen mode before it starts Linux.
+            m.changes_mode = true;
+            let (before, after, frame) = boot(m);
+            let name = format!("{board:?}, {}", card.1);
+            assert!(after.bad.is_empty(), "{name}: {:#?}\n{}", after.bad, after.text);
+            assert_eq!(after.started_file.as_deref(), Some("\\EFI\\ubuntu\\shimx64.efi"), "{name}\n{}", after.text);
+            assert!(after.big_when_started, "{name}\n{}", after.text);
+            assert_eq!(after.f[after.gpu].cfg[&0x610] >> 11 & 1, 1, "{name}: the size register is not armed");
+            let (got, want) = (after.bar1_size() >> 20, card.2.next_power_of_two());
+            assert!(got == want || board == Board::IntelOld && want > 8192 && got >= want / 4, "{name}: {got} MB");
+            // A screen on the processor (the laptop's) does not move, and is not watched.
+            if let Some(home) = before.screen_at {
+                assert_ne!(frame, home, "{name}: Linux would draw at the card's old address");
+                assert!(!after.own_mode_change, "{name}: the screen's mode change was not watched");
+            }
+            assert!(after.text.contains("Starting ubuntu with the window"), "{name}\n{}", after.text);
+        }
+    }
+}
+
+#[test]
+fn a_mode_change_by_the_start_program_keeps_the_screen_on_the_card() {
+    for board in [Board::RyzenLow, Board::Intel] {
+        // Without a mode change and with one, the start program finds the screen at the same place.
+        let (_, after, plain) = boot(pc(board, mine()));
+        clean(&after);
+        let (before, after, frame) = boot(M { changes_mode: true, ..pc(board, mine()) });
+        clean(&after);
+        assert_eq!(frame, plain, "{board:?}");
+        assert_ne!(frame, before.screen_at.unwrap(), "{board:?}");
+        // It comes back: the screen is at home again, and its mode change is the firmware's own.
+        let mut m = pc(board, mine());
+        m.parts[1].files.clear();
+        linux(&mut m, 1, "fedora", &["shimx64.efi", "grubx64.efi"]);
+        (m.changes_mode, m.comes_back) = (true, true);
+        let (before, after, frame) = boot(m);
+        clean(&after);
+        untouched(&before, &after, frame);
+        assert!(after.own_mode_change, "{board:?}");
+        let failed = String::from_utf8_lossy(&after.parts[0].files[FAILED_FILE]).into_owned();
+        assert!(failed.contains("Linux did not start: status 0xe; screen mode changes meanwhile: 1"), "{failed}");
+    }
+}
+
+/// A Linux live stick, as the firmware sees it: its fallback program, which is shim or systemd-boot,
+/// and what lies beside it.
+fn live_stick(m: &mut M, label: &'static str, beside: &str) -> usize {
+    m.parts.push(Part { label, mb: 5, ..Part::default() });
+    let at = m.parts.len() - 1;
+    for f in [OWN_FILE, beside] {
+        m.parts[at].files.insert(f.into(), vec![1]);
+    }
+    at
+}
+
+#[test]
+fn a_linux_live_stick_beside_windows_starts_with_the_window() {
+    // Ubuntu's and Fedora's (shim, then GRUB), Arch's (systemd-boot).
+    for (label, beside) in [("", "\\EFI\\BOOT\\grubx64.efi"), ("FEDORA", "\\EFI\\BOOT\\grub.cfg"), ("ARCH_202612", "\\loader\\loader.conf")] {
+        let mut m = pc(Board::RyzenLow, mine());
+        let at = live_stick(&mut m, label, beside);
+        // The firmware's entries: Windows, and the stick with no file named, as many firmwares make it.
+        entries(&mut m, &[
+            (0, load_option(true, "Windows Boot Manager", &[hd_node(1), file_node(WINDOWS_FILE), end_node()], &[])),
+            (3, load_option(true, "UEFI: USB stick, Partition 2", &[vec![1, 1, 6, 0, 0, 0x14], hd_node(at), end_node()], &[])),
+        ]);
+        // ENTER, then 2: Linux from the stick, with the window; GRUB changes the screen's mode.
+        let (before, after, frame) = boot(M { keys: VecDeque::from([(3, '\r'), (3, '2')]), changes_mode: true, ..m.clone() });
+        clean(&after);
+        assert!(after.text.contains("This PC can start: Windows, Linux."), "{}", after.text);
+        assert_eq!((after.started, after.started_file.as_deref(), after.big_when_started), (Some(at), Some(OWN_FILE), true), "{}", after.text);
+        assert_ne!(frame, before.screen_at.unwrap());
+        let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
+        let place = if label.is_empty() { "5 MB".to_string() } else { format!("5 MB {label}") };
+        for line in ["Boot0003 \"UEFI: USB stick, Partition 2\": names no file", "found: \\EFI\\BOOT\\BOOTX64.EFI", &format!("  2  Linux (Linux): \\EFI\\BOOT\\BOOTX64.EFI, {place}\r\n")] {
+            assert!(report.contains(line), "{line}\n{report}");
+        }
+        // No key: Windows, the firmware's first.
+        let (_, after, _) = boot(m);
+        clean(&after);
+        assert_eq!((after.started_file.as_deref(), after.big_when_started), (Some(WINDOWS_FILE), true));
+    }
+}
+
+#[test]
+fn a_linux_live_stick_alone_starts_with_the_window() {
+    let mut m = pc(Board::Intel, mine());
+    m.parts[1].files.clear();
+    let at = live_stick(&mut m, "", "\\EFI\\BOOT\\mmx64.efi");
+    let (_, after, _) = boot(M { changes_mode: true, ..m });
+    clean(&after);
+    assert!(after.text.contains("ENTER  Linux with the big window"), "{}", after.text);
+    assert_eq!((after.started, after.started_file.as_deref(), after.big_when_started), (Some(at), Some(OWN_FILE), true));
+}
+
+#[test]
+fn a_fallback_program_counts_as_linux_only_with_linux_beside_it() {
+    let mut m = pc(Board::Intel, mine());
+    // A Windows setup stick: its fallback program and Windows' files, no Linux. Left out.
+    m.parts.push(Part { label: "CCCOMA_X64FRE", mb: 6000, ..Part::default() });
+    m.parts[2].files.insert(OWN_FILE.into(), vec![1]);
+    m.parts[2].files.insert("\\EFI\\Microsoft\\Boot\\BCD".into(), vec![1]);
+    // A Linux stick that the firmware's entry names with its file: Linux, by what lies beside it.
+    let at = live_stick(&mut m, "", "\\EFI\\BOOT\\mmx64.efi");
+    entries(&mut m, &[(1, load_option(true, "UEFI: Stick", &[hd_node(at), file_node(OWN_FILE), end_node()], &[]))]);
+    let (before, after, frame) = boot(M { keys: VecDeque::from([(3, 'r')]), ..m });
+    clean(&after);
+    untouched(&before, &after, frame);
+    let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
+    for line in [
+        "Boot0001 \"UEFI: Stick\" \\EFI\\BOOT\\BOOTX64.EFI: taken",
+        "left out: \\EFI\\BOOT\\BOOTX64.EFI, neither Windows' nor Linux's",
+        "systems to start: 2",
+        "  1  UEFI: Stick (Linux): \\EFI\\BOOT\\BOOTX64.EFI, 5 MB, Boot0001\r\n",
+        "  2  Windows (Windows): \\EFI\\Microsoft\\Boot\\bootmgfw.efi, 100 MB SYSTEM\r\n",
+    ] {
+        assert!(report.contains(line), "{line}\n{report}");
+    }
+    assert!(after.text.contains("This PC can start: UEFI: Stick, Windows."), "{}", after.text);
+}
+
+#[test]
+fn the_newer_families_are_known_and_others_are_not() {
+    use crate::card::{Kind, family};
+    for (id, kind) in [(0x1e89, Kind::Strap), (0x2187, Kind::Strap), (0x2204, Kind::Native), (0x2460, Kind::Native), (0x25ac, Kind::Native), (0x2685, Kind::Native), (0x28e1, Kind::Native), (0x2bb1, Kind::Native), (0x2c59, Kind::Native), (0x2d98, Kind::Native), (0x2f58, Kind::Native)] {
+        assert_eq!(family(id).map(|f| f.kind), Some(kind), "{id:#x}");
+    }
+    // Pascal, data-centre chips, sound functions, Rubin.
+    for id in [0x1b80, 0x20b0, 0x2331, 0x228b, 0x22e8, 0x2901, 0x2e12, 0x2f80, 0x3040] {
+        assert!(family(id).is_none(), "{id:#x}");
+    }
+    use crate::card::memory_mb_of;
+    assert_eq!(memory_mb_of(10240), Some(10 << 30));
+    for v in [0, 512, 0xbadf_5040, 0xffff_ffff] {
+        assert_eq!(memory_mb_of(v), None, "{v:#x}");
+    }
 }

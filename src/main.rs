@@ -1,6 +1,7 @@
-//! Scorpion's Rebar: starts Windows with a window into the graphics card's memory as big as that
-//! memory (Resizable BAR), on cards whose BIOS does not offer it: NVIDIA's Turing family (RTX 20,
-//! GTX 16). Started from a USB stick or a small partition, through the PC's one-time boot menu. It
+//! Scorpion's Rebar: starts Windows or Linux with a window into the graphics card's memory as big
+//! as that memory (Resizable BAR), where the BIOS does not offer it: on NVIDIA's Turing family (RTX
+//! 20, GTX 16) through a register of the card, on RTX 30 and newer with the sizes the card lists
+//! itself. Started from a USB stick or a small partition, through the PC's one-time boot menu. It
 //! flashes nothing and installs nothing; a restart without it is a normal start.
 //!
 //! Copyright (C) 2026 Wallsy. Under the PolyForm Strict License 1.0.0 (LICENSE.md): read it, build
@@ -8,7 +9,7 @@
 //!
 //! uefi.rs: the firmware's interface; pc.rs: the PC as the firmware shows it; card.rs: the card and
 //! its registers; place.rs: where the window can go; launch.rs: the only part that changes
-//! anything; files.rs: the report and Windows' start program; tests.rs: a simulated PC.
+//! anything; files.rs: the report and the systems' start programs; tests.rs: a simulated PC.
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
 #![cfg_attr(test, allow(dead_code))]
@@ -27,7 +28,7 @@ mod uefi;
 use core::ffi::c_void;
 use core::fmt::Write;
 use core::ptr::{null, null_mut};
-use files::{FAILED, REPORT, Windows};
+use files::{FAILED, REPORT, System};
 use launch::Ended;
 use report::{Both, Out, Screen, Size, mb};
 use uefi::*;
@@ -70,15 +71,23 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         let own = files::own_partition(bs, image);
         let _ = writeln!(screen, "\nScorpion's Rebar {VERSION}\n");
 
+        // The report from the start: the systems found go into it first.
+        let mut buf: *mut c_void = null_mut();
+        let cap = 256 * 1024;
+        let room = (bs.allocate_pool)(LOADER_DATA, cap, &mut buf) == 0 && !buf.is_null();
+        let mut out = Out { buf: buf.cast(), cap: if room { cap } else { 0 }, len: 0 };
+        header(st, &mut out);
+        let mut list = [System::NONE; 9];
+        let found = files::systems(bs, &*st.runtime, image, &mut out, &mut list);
+        let list = &list[..found];
+
         // After a try that ended badly nothing happens by itself, so that a stick left in the PC
         // cannot go round in circles.
         let failed = own.is_some_and(|p| files::there(bs, p, FAILED));
         if failed {
             let _ = writeln!(screen, "The last start with the big window did not work (the report is in {REPORT}).\n");
         }
-        let _ = writeln!(screen, "  ENTER  Windows with the big window (Resizable BAR)");
-        let _ = writeln!(screen, "  N      Windows as always");
-        let _ = writeln!(screen, "  R      only a report about this PC; nothing is changed\n");
+        menu(&mut screen, list);
         let choice = if failed {
             let _ = writeln!(screen, "Press one of these keys.");
             ask(st, None)
@@ -89,40 +98,29 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         if let Some(p) = own.filter(|_| failed) {
             let _ = files::save(bs, p, FAILED, None);
         }
-
-        let mut list = [Windows::NONE; 9];
-        let found = files::windows(bs, own, &mut list);
         if choice == Choice::Normal {
-            return plain(image, st, &mut screen, &list[..found], "");
+            return plain(image, st, &mut screen, list, "");
+        }
+        if !room {
+            let _ = writeln!(screen, "No memory for the report.");
+            return plain(image, st, &mut screen, list, "");
         }
 
-        let mut buf: *mut c_void = null_mut();
-        let cap = 256 * 1024;
-        if (bs.allocate_pool)(LOADER_DATA, cap, &mut buf) != 0 {
-            let _ = writeln!(screen, "No memory for the report.");
-            return plain(image, st, &mut screen, &list[..found], "");
-        }
-        let mut out = Out { buf: buf.cast(), cap, len: 0 };
         let mut keep = |o: &Out| {
             if let Some(p) = own {
                 let _ = files::save(bs, p, REPORT, Some(o));
             }
         };
         let mut pc = pc::Pc::NEW;
-        header(st, &mut out);
         pc::look(bs, &mut out, &mut pc);
         let plan = plan(bs, &mut out, &pc);
-        let _ = writeln!(out, "\nWindows' start files: {found} partition(s)");
-        for w in &list[..found] {
-            let _ = writeln!(out, "  {} MB {}", w.mb, w.label());
-        }
         let _ = writeln!(Both(&mut out, &mut screen));
         match &plan {
             Ok((card, at, give)) => {
                 let _ = writeln!(
                     Both(&mut out, &mut screen),
                     "Card: {}, {} MB of memory. A window of {} fits at {at:#x}.",
-                    card::chip(card.gpu.device).unwrap_or("?"),
+                    card.name,
                     card.memory.map_or(0, mb),
                     Size(*give)
                 );
@@ -138,23 +136,23 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         }
         let (card, at, give) = match plan {
             Ok(p) => p,
-            Err(_) => return plain(image, st, &mut screen, &list[..found], "Nothing was changed. "),
+            Err(_) => return plain(image, st, &mut screen, list, "Nothing was changed. "),
         };
-        // Windows first: without it nothing is changed.
-        let Some(target) = pick(st, &mut screen, &list[..found]) else {
+        // The system first: without it nothing is changed.
+        let Some(target) = pick(st, &mut screen, list) else {
             return plain(image, st, &mut screen, &[], "Nothing was changed. ");
         };
-        let program = match files::load(bs, image, target.partition) {
+        let program = match files::load(bs, image, &target) {
             Ok(h) => h,
             Err(why) => {
-                let _ = writeln!(screen, "Windows was not started: {why}. Nothing was changed.");
+                let _ = writeln!(screen, "{} was not started: {why}. Nothing was changed.", target.title());
                 return restart(st, &mut screen);
             }
         };
-        let _ = writeln!(screen, "Starting Windows with the window. The screen can stay dark for a minute or two.");
+        let _ = writeln!(screen, "Starting {} with the window. The screen can stay dark for a minute or two.", target.title());
         let _ = writeln!(screen, "If nothing comes after 5 minutes: hold the power button, then start normally.");
         let mut start = || (bs.start_image)(program, null_mut(), null_mut());
-        let ended = launch::launch(bs, &mut out, &card, at, give, &mut keep, &mut start);
+        let ended = launch::launch(bs, &mut out, &card, (at, give), target.os, &mut keep, &mut start);
         let _ = writeln!(out, "\nended: {ended:?}");
         keep(&out);
         if let Some(p) = own {
@@ -173,6 +171,27 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
             }
         }
     }
+}
+
+/// The keys, and what they start.
+fn menu(screen: &mut Screen, list: &[System]) {
+    if let [one] = list {
+        let _ = writeln!(screen, "  ENTER  {} with the big window (Resizable BAR)", one.title());
+        let _ = writeln!(screen, "  N      {} as always", one.title());
+    } else {
+        if list.is_empty() {
+            let _ = writeln!(screen, "No Windows or Linux that starts through UEFI was found on this PC.\n");
+        } else {
+            let _ = write!(screen, "This PC can start");
+            for (i, s) in list.iter().enumerate() {
+                let _ = write!(screen, "{} {}", if i == 0 { ":" } else { "," }, s.title());
+            }
+            let _ = writeln!(screen, ". You choose which one after this.\n");
+        }
+        let _ = writeln!(screen, "  ENTER  start with the big window (Resizable BAR)");
+        let _ = writeln!(screen, "  N      start as always");
+    }
+    let _ = writeln!(screen, "  R      only a report about this PC; nothing is changed\n");
 }
 
 /// # Safety
@@ -203,10 +222,11 @@ unsafe fn plan(bs: &BootServices, out: &mut Out, pc: &pc::Pc) -> Result<(card::C
     unsafe {
         let card = card::find(bs, out, pc)?;
         let map = place::map(bs, out, pc, &card)?;
-        // A window smaller than the card's memory still helps; at least four times its own.
+        // A window smaller than the card's memory still helps; at least four times its own, and
+        // one the card can take.
         let want = card.wanted();
         for give in (want.saturating_sub(2).max(10)..=want).rev() {
-            if (1u64 << 20) << give >= card.own_size * 4 && let Some(at) = place::choose(out, &map, &card, give) {
+            if card.takes(give) && (1u64 << 20) << give >= card.own_size * 4 && let Some(at) = place::choose(out, &map, &card, give) {
                 return Ok((card, at, give));
             }
         }
@@ -214,44 +234,44 @@ unsafe fn plan(bs: &BootServices, out: &mut Out, pc: &pc::Pc) -> Result<(card::C
     Err("no free place above 4 GB that the firmware reaches; is Above 4G Decoding on in the BIOS setup?")
 }
 
-/// Starts Windows with nothing changed.
+/// Starts a system with nothing changed.
 ///
 /// # Safety
 /// As for [`run`].
-unsafe fn plain(image: Handle, st: &SystemTable, screen: &mut Screen, list: &[Windows], before: &str) -> Status {
+unsafe fn plain(image: Handle, st: &SystemTable, screen: &mut Screen, list: &[System], before: &str) -> Status {
     // SAFETY: as the caller says.
     unsafe {
         let Some(target) = pick(st, screen, list) else {
-            let _ = writeln!(screen, "{before}No Windows that starts through UEFI was found on this PC. (A Windows that starts the old");
-            let _ = writeln!(screen, "way, from an MBR disk, cannot be started from here.)");
+            let _ = writeln!(screen, "{before}No Windows or Linux that starts through UEFI was found on this PC. (A system that starts");
+            let _ = writeln!(screen, "the old way, from an MBR disk, cannot be started from here.)");
             return restart(st, screen);
         };
         let bs = &*st.boot;
-        let _ = writeln!(screen, "{before}Starting Windows as always.");
-        match files::load(bs, image, target.partition) {
+        let _ = writeln!(screen, "{before}Starting {} as always.", target.title());
+        match files::load(bs, image, &target) {
             Ok(h) => {
                 let status = (bs.start_image)(h, null_mut(), null_mut());
-                let _ = writeln!(screen, "Windows did not start: status {status:#x}.");
+                let _ = writeln!(screen, "{} did not start: status {status:#x}.", target.title());
             }
             Err(why) => {
-                let _ = writeln!(screen, "Windows was not started: {why}.");
+                let _ = writeln!(screen, "{} was not started: {why}.", target.title());
             }
         }
         restart(st, screen)
     }
 }
 
-/// Which Windows, if there is more than one; the first after 15 seconds.
+/// Which system, if there is more than one; the first after 15 seconds.
 ///
 /// # Safety
 /// `st` is the firmware's system table.
-unsafe fn pick(st: &SystemTable, screen: &mut Screen, list: &[Windows]) -> Option<Windows> {
+unsafe fn pick(st: &SystemTable, screen: &mut Screen, list: &[System]) -> Option<System> {
     if list.len() < 2 {
         return list.first().copied();
     }
-    let _ = writeln!(screen, "\nMore than one partition can start Windows:");
-    for (i, w) in list.iter().enumerate() {
-        let _ = writeln!(screen, "  {}  {} MB {}{}", i + 1, w.mb, w.label(), if i == 0 { "  (in 15 seconds)" } else { "" });
+    let _ = writeln!(screen, "\nWhich one?");
+    for (i, s) in list.iter().enumerate() {
+        let _ = writeln!(screen, "  {}  {}, {}{}", i + 1, s.title(), s.place(), if i == 0 { "  (in 15 seconds)" } else { "" });
     }
     // SAFETY: as the caller says.
     let key = unsafe { key(st, Some(15), |c| (b'1'..b'1' + list.len() as u8).contains(&c)) };
