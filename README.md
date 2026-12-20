@@ -239,8 +239,9 @@ The window is there for every program, until you restart. What a game makes of i
 Do not expect wonders: some games gain, some do nothing, some lose a little. In our own first test,
 with an emulator on an RTX 2060 6 GB, data reached the card faster, but the frame rate did not rise.
 On an RTX 2060 12 GB, with the Profile Inspector setting, about 8% more frames in some games were
-[reported](../../issues/1). On an RTX 2070, the Dead Space remake was [reported](../../issues/2) at 101
-fps with it and 86 without (+17%), in one spot of the game.
+[reported](../../issues/1). On an RTX 2070, the Dead Space remake was [reported](../../issues/2) at 86
+fps with the window alone, and 101 (+17%) once NVIDIA's *rBAR* settings were turned on as well, in
+one spot of the game. Resident Evil 4 and 9 showed no higher peak.
 
 ## If it does not work
 
