@@ -278,8 +278,9 @@ unsafe fn plain(image: Handle, st: &SystemTable, screen: &mut Screen, list: &[Sy
     // SAFETY: as the caller says.
     unsafe {
         let Some(target) = pick(st, screen, list) else {
-            let _ = writeln!(screen, "{before}No Windows or Linux that starts through UEFI was found on this PC. (A system that starts");
-            let _ = writeln!(screen, "the old way, from an MBR disk, cannot be started from here.)");
+            let _ = writeln!(screen, "{before}No Windows or Linux that starts through UEFI was found on this PC. Windows installed the");
+            let _ = writeln!(screen, "old way (Legacy) can be started from here too: see \"Windows installed the old way\" at");
+            let _ = writeln!(screen, "github.com/Wallsy19/scorpions-rebar");
             return restart(st, screen);
         };
         let bs = &*st.boot;

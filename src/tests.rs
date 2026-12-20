@@ -1475,8 +1475,16 @@ fn windows_is_found_and_chosen() {
     let (before, after, frame) = boot(m);
     clean(&after);
     assert!(after.text.contains("No Windows or Linux that starts through UEFI") && after.waiting);
+    assert!(after.text.contains("see \"Windows installed the old way\""));
     assert_eq!(after.writes, 0);
     untouched(&before, &after, frame);
+    // Windows installed the old way, with its UEFI start files put on this program's stick.
+    let mut m = pc(Board::RyzenLow, mine());
+    m.parts[1].files.clear();
+    m.parts[0].files.insert(WINDOWS_FILE.into(), vec![1]);
+    let (_, after, _) = boot(m);
+    clean(&after);
+    assert_eq!(after.started, Some(0));
     // Two: this program's own partition first, the other by its key.
     let mut m = pc(Board::RyzenLow, mine());
     m.parts[0].files.insert(WINDOWS_FILE.into(), vec![1]);
