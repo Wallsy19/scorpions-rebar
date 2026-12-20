@@ -1,0 +1,162 @@
+# Hides scam posts in issues and Discussions: "fixes" that make you run a command which downloads
+# and runs code (as in issue 1, December 2026), and download links to programs or "fix" archives.
+# Ordinary posts stay, also with links, commands like mbr2gpt or nvidia-smi, reports and pictures:
+# text alone never hides a post. The owner, members and collaborators are never touched.
+#
+# A comment is hidden as spam (reversible: "Show comment"), or deleted where hiding fails. An issue
+# or discussion is emptied (the original stays in its edit history), closed, labelled spam and
+# locked. Under it comes one warning not to run or download it.
+name: spam
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  discussion:
+    types: [created, edited]
+  discussion_comment:
+    types: [created, edited]
+permissions:
+  issues: write
+  discussions: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            // FILTER-START
+            // Commands that download something and run it.
+            const RUN = [
+              [/\b(iex|invoke-expression)\b[\s\S]{0,300}?\b(irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring|downloadfile|net\.webclient|start-bitstransfer|curl|wget)\b/i, 'download-and-run command'],
+              [/\b(irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring|downloadfile|net\.webclient|start-bitstransfer|curl|wget)\b[\s\S]{0,300}?\b(iex|invoke-expression)\b/i, 'download-and-run command'],
+              [/\b(iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)\b[^\n]{0,300}?-outfile\b[^\n]{0,300}?(\bstart-process\b|\bstart\s|&\s*\S+\.(exe|bat|cmd|ps1))/i, 'download-and-run command'],
+              [/\b(curl|wget)\b[^\n]{0,200}?\|\s*(sudo\s+)?(ba|z|da)?sh\b/i, 'download-and-run command'],
+              [/\b(powershell|pwsh)(\.exe)?\b[^\n]{0,100}?\s[-\/](e|ec|en|enc|enco|encodedcommand)\s+["']?[A-Za-z0-9+\/=]{24,}/i, 'hidden PowerShell code'],
+              [/\bfrombase64string\b/i, 'hidden code'],
+              [/\bmshta(\.exe)?\s+["']?(https?|vbscript|javascript):/i, 'runs code from the web'],
+              [/\bmsiexec(\.exe)?\b[^\n]{0,60}?https?:/i, 'runs code from the web'],
+              [/\bcertutil(\.exe)?\b[^\n]{0,100}?-urlcache/i, 'download command'],
+              [/\bbitsadmin(\.exe)?\b[^\n]{0,100}?\/transfer\b/i, 'download command'],
+              [/\b(regsvr32|rundll32)(\.exe)?\b[^\n]{0,150}?https?:/i, 'runs code from the web'],
+            ];
+            // Links. Programs and "fix" archives from anywhere but the makers we link to ourselves.
+            const HOSTS = /^(?:[\w-]+\.)*(dropbox\.com|dropboxusercontent\.com|cdn\.discordapp\.com|media\.discordapp\.net|mediafire\.com|mega\.nz|mega\.io|gofile\.io|pixeldrain\.com|anonfiles\.com|drive\.google\.com|drive\.usercontent\.google\.com|docs\.google\.com|1drv\.ms|onedrive\.live\.com|sendspace\.com|wetransfer\.com|we\.tl|catbox\.moe|litterbox\.catbox\.moe|transfer\.sh|files\.fm|krakenfiles\.com|terabox\.com|workupload\.com|qiwi\.gg|buzzheavier\.com|file\.io|filebin\.net|uploadhaven\.com|zippyshare\.com|4shared\.com|box\.com|icedrive\.net|limewire\.com|sites\.google\.com|linkvertise\.com|ufile\.io|tmpfiles\.org|bashupload\.com)$/i;
+            const SHORT = /^(bit\.ly|bitly\.com|tinyurl\.com|cutt\.ly|shorturl\.at|rebrand\.ly|is\.gd|t\.co|rb\.gy|tiny\.cc|ow\.ly|s\.id|shorturl\.gg|t\.ly|v\.gd)$/i;
+            const VENDOR = /(^|\.)(nvidia\.com|microsoft\.com|windowsupdate\.com|amd\.com|intel\.com|techpowerup\.com|guru3d\.com|asus\.com|gigabyte\.com|msi\.com|asrock\.com|fedoraproject\.org)$/i;
+            const REPOS_OK = /^\/(Wallsy19\/scorpions-rebar|Orbmu2k\/nvidiaProfileInspector|terminatorul\/NvStrapsReBar|xCuri0\/ReBarUEFI|noon-at-cgn\/geforce-bar1-resize|GameTechDev\/PresentMon|rhboot\/shim|NVIDIA\/nvapi)\//i;
+            const MEDIA = /\.(png|jpe?g|gif|webp|bmp|mp4|mov|webm|mkv|avi|txt|log|csv|json|pdf)$/i;
+            const PROGRAM = /\.(exe|dll|scr|msi|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|hta|jar|lnk|com|pif|reg|iso|img|efi)$/i;
+            const ARCHIVE = /\.(zip|rar|7z|tar|gz|tgz|xz|cab)$/i;
+            const TOOLISH = /fix|patch|tool|helper|unlock|crack|loader|repair|cleaner|activat|bypass|enabler/i;
+            const GITHUB = /^(www\.)?github\.com$/i;
+            // Words that go with download scams. They count only beside a file-host, short or bare-address link.
+            const WORDS = [
+              [2, /\bno (viruses?|malware)\b|\b100% (safe|working|clean)\b|\bvirus ?total\b/i],
+              [2, /\b(airdrop|seed phrase|wallet ?connect|claim (your )?(reward|tokens?|prize))\b/i],
+              [1, /\b(open|run|paste|type|launch)\b[^\n]{0,40}\b(powershell|terminal|cmd(\.exe)?|command prompt|win\s*\+\s*r|run dialog)\b/i],
+              [1, /\bpass(word)?\s*[:=]|\bpw\s*[:=]/i],
+              [1, /\b(fix|patch|tool|unlocker|fixer|solution)\b[^\n]{0,40}\b(download|link|here|below)\b/i],
+              [1, /\b(fixed|solved) it (completely |for good )?for me\b|\bworked (perfectly )?for me\b/i],
+            ];
+            const links = (text) => {
+              let best = [0, ''];
+              for (const m of text.matchAll(/https?:\/\/[^\s<>"'()\[\]`]+/gi)) {
+                let u;
+                try { u = new URL(m[0].replace(/[.,;:!?*_]+$/, '')); } catch { continue; }
+                let path = u.pathname;
+                try { path = decodeURIComponent(path); } catch {}
+                const file = path.split('/').pop() || '';
+                const host = u.hostname;
+                const okRepo = GITHUB.test(host) && REPOS_OK.test(path);
+                let hit = [0, ''];
+                if (PROGRAM.test(file) && !VENDOR.test(host) && !okRepo) hit = [3, `program link ${host}${path}`];
+                else if (GITHUB.test(host) && /\/releases\/download\//i.test(path) && !okRepo) hit = [3, `release download ${path}`];
+                else if (/^(raw|objects)\.githubusercontent\.com$/i.test(host) && (ARCHIVE.test(file) || PROGRAM.test(file)) && !REPOS_OK.test(path)) hit = [3, `GitHub file ${path}`];
+                else if (GITHUB.test(host) && /^\/user-attachments\//i.test(path) && ARCHIVE.test(file) && TOOLISH.test(file)) hit = [3, `attached tool ${file}`];
+                else if (HOSTS.test(host) && (/\.(zip|rar|7z|exe|msi|scr|bat|cmd|ps1|iso)\b/i.test(path) || TOOLISH.test(file))) hit = [3, `file host ${host}${path}`];
+                else if (HOSTS.test(host) && !MEDIA.test(file)) hit = [2, `file host ${host}`];
+                else if (SHORT.test(host)) hit = [2, `short link ${host}`];
+                else if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('[')) hit = [2, `bare address ${host}`];
+                if (hit[0] > best[0]) best = hit;
+              }
+              return best;
+            };
+            // Score 3 or more: a scam.
+            const verdict = (title, body) => {
+              const text = `${title || ''}\n${body || ''}`;
+              const why = [];
+              let score = 0;
+              const run = RUN.find(([re]) => re.test(text));
+              if (run) { score += 3; why.push(run[1]); }
+              const [points, link] = links(text);
+              if (points) { score += points; why.push(link); }
+              if (points === 2) {
+                for (const [p, re] of WORDS) if (re.test(text)) { score += p; why.push(`words ${re.source.slice(0, 30)}`); }
+              }
+              return { score, why };
+            };
+            // FILTER-END
+            const MARK = '<!-- scorpions-rebar-scam-warning -->';
+            const WARNING = `${MARK}\n> [!CAUTION]\n> A post here was hidden automatically: it asked you to run a command or download a file from outside this project. **Do not run or download it.** Scorpion's Rebar never asks you to paste a command into PowerShell, and its only downloads are on the [Releases page](https://github.com/${context.repo.owner}/${context.repo.repo}/releases). If you ran it: disconnect that PC from the internet, run a *Microsoft Defender Offline scan*, and change your passwords from another device.\n\nWrongly hidden? The owner can show it again.`;
+            const REMOVED = 'Removed automatically: this post asked readers to run a command or download a file from outside this project. Do not run or download anything from posts here: the only downloads of Scorpion\'s Rebar are on its Releases page.';
+            const { owner, repo } = context.repo;
+            const p = context.payload;
+            const event = context.eventName;
+            const post = p.comment || p.issue || p.discussion;
+            if (!post) return;
+            if (['OWNER', 'MEMBER', 'COLLABORATOR'].includes(post.author_association)) return;
+            const comment = Boolean(p.comment);
+            const { score, why } = verdict(comment ? '' : post.title, post.body);
+            if (score < 3) {
+              core.info(`Kept (score ${score}${why.length ? ': ' + why.join('; ') : ''})`);
+              return;
+            }
+            core.notice(`Scam post by ${post.user.login} (score ${score}): ${why.join('; ')}`);
+            const discussion = event.startsWith('discussion');
+            const thread = discussion ? p.discussion : p.issue;
+            // One warning per thread.
+            const warn = async () => {
+              if (discussion) {
+                const r = await github.graphql('query($id: ID!) { node(id: $id) { ... on Discussion { comments(last: 100) { nodes { body } } } } }', { id: thread.node_id });
+                if (r.node.comments.nodes.some((c) => c.body.includes(MARK))) return;
+                await github.graphql('mutation($id: ID!, $body: String!) { addDiscussionComment(input: { discussionId: $id, body: $body }) { clientMutationId } }', { id: thread.node_id, body: WARNING });
+              } else {
+                const all = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: thread.number, per_page: 100 });
+                if (all.some((c) => (c.body || '').includes(MARK))) return;
+                await github.rest.issues.createComment({ owner, repo, issue_number: thread.number, body: WARNING });
+              }
+            };
+            if (comment) {
+              try {
+                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: SPAM }) { clientMutationId } }', { id: post.node_id });
+              } catch (e) {
+                core.warning(`Could not hide it (${e.message}): deleting it instead`);
+                if (discussion) await github.graphql('mutation($id: ID!) { deleteDiscussionComment(input: { id: $id }) { clientMutationId } }', { id: post.node_id });
+                else await github.rest.issues.deleteComment({ owner, repo, comment_id: post.id });
+              }
+              await warn();
+              return;
+            }
+            if (discussion) {
+              await github.graphql('mutation($id: ID!, $body: String!) { updateDiscussion(input: { discussionId: $id, title: "[removed: spam]", body: $body }) { clientMutationId } }', { id: post.node_id, body: REMOVED });
+              await warn();
+              try {
+                const r = await github.graphql('query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { label(name: "spam") { id } } }', { owner, repo });
+                if (r.repository.label) await github.graphql('mutation($id: ID!, $labels: [ID!]!) { addLabelsToLabelable(input: { labelableId: $id, labelIds: $labels }) { clientMutationId } }', { id: post.node_id, labels: [r.repository.label.id] });
+                await github.graphql('mutation($id: ID!) { closeDiscussion(input: { discussionId: $id, reason: OUTDATED }) { clientMutationId } }', { id: post.node_id });
+                await github.graphql('mutation($id: ID!) { lockLockable(input: { lockableId: $id, lockReason: SPAM }) { clientMutationId } }', { id: post.node_id });
+              } catch (e) {
+                core.warning(`Could not label, close or lock it: ${e.message}`);
+              }
+              return;
+            }
+            await github.rest.issues.update({ owner, repo, issue_number: post.number, title: '[removed: spam]', body: REMOVED, state: 'closed', state_reason: 'not_planned' });
+            await warn();
+            await github.rest.issues.addLabels({ owner, repo, issue_number: post.number, labels: ['spam'] });
+            try {
+              await github.rest.issues.lock({ owner, repo, issue_number: post.number, lock_reason: 'spam' });
+            } catch (e) {
+              core.warning(`Could not lock #${post.number}: ${e.message}`);
+            }

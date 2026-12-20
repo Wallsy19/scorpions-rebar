@@ -8,5 +8,8 @@ on some of them, and send the results. Games that gain nothing count too.
 
 Questions, ideas, or a result you want to talk about: [Discussions](../../discussions).
 
+Posts that ask readers to run a command or download a file from outside this project are hidden
+automatically: the only downloads of Scorpion's Rebar are on its [Releases](../../releases) page.
+
 The licence does not allow changed versions, so please do not open pull requests without asking
 first. Open an issue that says what is wrong and, if you know it, why; we fix it here.
