@@ -6,7 +6,11 @@ change to the card. A small program on a USB stick opens the window, then starts
 
 - **For every game and program.** The window is opened on the card itself before Windows or Linux
   starts. It stays open for everything until you restart.
-- **Nothing to undo.** Restart without the stick and the PC is exactly as before.
+- **Easy to use in Windows.** NVIDIA's driver uses the window for the games on its own list. The stick
+  brings [a window for your games](#choose-your-games) that turns it on for all of them with one click,
+  and finds the best setting for a game.
+- **Nothing to undo.** Restart without the stick and the PC is as before. Only the NVIDIA settings you
+  changed in that window stay, until you click *Undo everything* there.
 - **Careful.** It only touches a card whose registers it knows, checks that the card really answers
   before it starts Windows or Linux, and puts everything back if anything is off.
 - **Secure Boot off or on.** The plain stick needs Secure Boot off; a second stick starts through
@@ -81,6 +85,8 @@ Know this first:
 - **Online games and anti-cheat:** the program never touches a game. It reads and writes no game's
   files or memory, installs no driver, and nothing of it is left running once Windows has started:
   anti-cheat sees an ordinary PC with Resizable BAR on, as on a board whose BIOS has the setting.
+  [Scorpion's Rebar Games](#choose-your-games) is a separate Windows program that runs only while you
+  have it open. It changes NVIDIA's own settings, and does not touch the games either.
   Some anti-cheat programs want Secure Boot on: for those games, use the
   [Secure Boot stick](#with-secure-boot-on). Not every game has been tried yet:
   [tell us](../../issues/new/choose) if one does not start.
@@ -117,7 +123,7 @@ have a copy of the files you cannot lose, as before any change to a drive.
 > **The setup is new:** it has only been tried on virtual drives so far, not on a real stick yet.
 > Please [tell us](../../issues/new/choose) how it went on yours, also if it worked.
 
-Then go on with step 2 of [Use it](#use-it).
+Then go on with step 2 of [Use it](#use-it). The window for your games is on the stick as well.
 
 ## Use it
 
@@ -139,6 +145,8 @@ Then go on with step 2 of [Use it](#use-it).
    number. Without a key, the first after 15 seconds: usually the one your PC starts by itself.
 4. The screen can stay dark for a minute or two. If nothing comes after 5 minutes, hold the power
    button, take the stick out and start the PC as always.
+5. In Windows, open `Scorpions-Rebar-Games.exe` on the stick and click **Turn on for all my games**:
+   NVIDIA's driver leaves most games out otherwise. See [Choose your games](#choose-your-games).
 
 Is it on? On Windows, `nvidia-smi -q -d MEMORY` in a command window shows under *BAR1 Memory Usage*
 a *Total* as big as the card's memory or bigger (256 MiB without it). On Linux, the check that counts
@@ -233,22 +241,74 @@ The window is there for every program, until you restart. What a game makes of i
 - Games that use it themselves can do so at once: through Vulkan, or in Windows 11 through
   DirectX 12's *GPU upload heaps* (Windows 10 does not have those).
 - For all other games on Windows **NVIDIA's driver decides, game by game**, from a list made by
-  NVIDIA. With [NVIDIA Profile Inspector](https://github.com/Orbmu2k/nvidiaProfileInspector) (only
-  from that page: there are fake ones) you can turn it on for any game: the *rBAR* settings of its
-  profile.
+  NVIDIA: driver 610.47 has it on for 58 games. [Scorpion's Rebar Games](#choose-your-games) turns it
+  on for any other.
 
 Do not expect wonders: some games gain, some do nothing, some lose a little. In our own first test,
 with an emulator on an RTX 2060 6 GB, data reached the card faster, but the frame rate did not rise.
-On an RTX 2060 12 GB, with the Profile Inspector setting, about 8% more frames in some games were
-[reported](../../issues/1). On an RTX 2070, the Dead Space remake was [reported](../../issues/2) at 86
-fps with the window alone, and 101 (+17%) once NVIDIA's *rBAR* settings were changed as well, in one
-spot of the game: in the *Global Driver Profile*, *Enable* and *Enable v2* on, *Options* 1 and *Size
-Limit* 1.5 GB. That game is on NVIDIA's list already (in driver 610.47), so the list alone may not be
+On an RTX 2060 12 GB, with the same setting made in NVIDIA Profile Inspector, about 8% more frames in
+some games were [reported](../../issues/1). On an RTX 2070, the Dead Space remake was
+[reported](../../issues/2) at 86 fps with the window alone, and 101 (+17%) once NVIDIA's *rBAR*
+settings were changed as well, in one spot of the game: on for every program, *Options* 1 and a size
+limit of 1.5 GB. That game is on NVIDIA's list already (in driver 610.47), so the list alone may not be
 enough. Resident Evil 4 and 9 showed no higher peak.
+
+## Choose your games
+
+`Scorpions-Rebar-Games.exe` is on the stick; [Releases](../../releases) has it by itself too, as
+`Scorpions-Rebar-<version>-Games.exe`. It is a small window for Windows 10 and 11. Nothing to install:
+start it, and Windows asks whether it may make changes, because NVIDIA's driver takes a changed setting
+only from an administrator.
+
+- **Is the big window open?** It shows the size Windows really gave the card.
+- **Turn on for all my games** does it with one click. Games that NVIDIA keeps off on purpose stay off
+  (15 in driver 610.47, GTA V and Hogwarts Legacy among them), and so do those you measured to be slower
+  with it. It tells you which, and asks before it changes anything.
+- **Four choices for each game.** It finds the games from Steam, Epic, GOG, Ubisoft, EA, Rockstar and
+  the Xbox app; *Add a game...* takes any other. A change counts from the game's next start.
+
+  | Choice | What NVIDIA's driver does |
+  |---|---|
+  | **Off** | It does not use the big window for this game |
+  | **On** | It uses a part of it, as for the games on NVIDIA's own list: about 1 GB, says NVIDIA Profile Inspector, or what NVIDIA chose for that game |
+  | **1.5 GB** | It uses more of it: the settings that made Dead Space 17% faster [on an RTX 2070](../../issues/2), for this one game |
+  | **Full** | The same with all of it. What others report differs: some games gain more from that, some get slower |
+
+- **Find the best** measures a game with Off, On, 1.5 GB and Full, one game start each. Then it leaves
+  the game at the best one. Pick the game, click the button and do what it says: start the game, stand
+  still at a busy spot, press **Ctrl+Alt+B**. It beeps, measures the frame rate for a minute, and beeps
+  twice. Then start the game again for the next one, at the same spot. Turn VSync and any frame limit
+  off first: they hide the difference. A setting wins if it is at least 3% faster, or as fast and
+  clearly smoother: its slowest 1% of frames (the "1% lows") at least 10% higher. Otherwise the game
+  goes back to what it had.
+- **Undo everything** puts NVIDIA's settings back as they were before the first change. Do that before
+  you delete the program, if you want them back.
+- **Results to send...** shows what you measured, to copy or save. Please
+  [send it to us](../../issues/new/choose): that is how we find out which games gain on which card.
+  It holds your card, processor, board, Windows and driver version, and the games you measured: no
+  names, no folders, no other games. The program itself never sends anything.
+
+It uses the interface NVIDIA publishes for such settings, and Windows' own frame reports to measure.
+It puts nothing into a game and does not read its memory. It keeps its notes, and a copy of all NVIDIA
+settings from before the first change, in `C:\ProgramData\Scorpions Rebar`.
+
+> **This window is new.** Switching and undoing were checked on our RTX 2060 6 GB with driver 610.47 in
+> Windows 10: afterwards every NVIDIA setting was as before. Its frame rates were the same as PresentMon's.
+> Not tried yet: Windows 11, and drivers from 616.56 on, where NVIDIA has a second, newer switch that it
+> sets as well. What we measured on that card, a minute at one spot each: Data Center Tycoon 52.9 fps on
+> and 51.8 off, too close to call. The Dead Space remake (1440p, High, DLSS Balanced): Off 65 fps, On 67
+> to 68, 1.5 GB 69 and Full 71, so Full about 5% faster than On, as smooth, and no crash. A game's first
+> starts after installing can stutter while it builds its shader cache: play it a while before you
+> measure.
 
 ## If it does not work
 
-The program says why on the screen and saves a report as `scorpions-rebar.txt` on the stick.
+The program says why on the screen and saves a report as `scorpions-rebar.txt`, in the main folder of
+the stick or partition it was started from.
+
+**No report there?** Some BIOSes can read an NTFS drive but not write to it: use a stick or partition
+formatted as FAT32. A partition without a drive letter does not show in
+Windows' Explorer, and neither does the report on it.
 
 | What you see | What to do |
 |---|---|
@@ -307,13 +367,14 @@ The scorpion on its screen is [`logo/scorpion.webp`](logo/scorpion.webp), packed
 `src\logo.bin` by [`logo/pack.py`](logo/pack.py): 1440 x 1440 pixels in 64 colours, run-length
 coded. Only a new logo needs that script, and Pillow for it; the build does not.
 
-The Secure Boot stick is made by [`secure-boot\make-stick.ps1`](secure-boot/make-stick.ps1): it
+The sticks are made by [`secure-boot\make-stick.ps1`](secure-boot/make-stick.ps1): it
 fetches Fedora's shim and checks it, signs the program with the project's key (only the maintainer
 has the private half; [`scorpions-rebar.cer`](secure-boot/scorpions-rebar.cer) is the public one),
-and puts it all into `dist\stick-secure-boot`.
+and puts it all into `dist\stick-secure-boot`. It makes the plain stick as well, in `dist\stick`, and
+puts the window for the games on both.
 
-The setup is a project of its own in [`setup`](setup). It packs both sticks from `dist\stick` and
-`dist\stick-secure-boot`, so those have to be there first:
+The setup is a project of its own in [`setup`](setup). It packs both of those sticks, so they have to
+be there first:
 
 ```powershell
 cd setup
@@ -325,6 +386,18 @@ The result is `setup\target\release\scorpions-rebar-setup.exe`. `cargo test` tri
 made-up drives. [`setup/examples/virtual_disk.rs`](setup/examples/virtual_disk.rs) does the real work
 on a virtual disk, as administrator. Its icon is made by [`logo/icon.py`](logo/icon.py).
 
+The window for the games is a project of its own in [`games`](games), and needs nothing built first:
+
+```powershell
+cd games
+cargo test
+cargo build --release
+```
+
+The result is `games\target\release\scorpions-rebar-games.exe`. `cargo test` tries its rules on a
+made-up driver. [`games/examples/real_settings.rs`](games/examples/real_settings.rs) switches real
+NVIDIA settings to all four choices as administrator, and checks that every one of them is as before.
+
 ## Credits
 
 This stands on what others found out. No code of theirs is used in the program.
@@ -334,6 +407,11 @@ This stands on what others found out. No code of theirs is used in the program.
 - [NvStrapsReBar](https://github.com/terminatorul/NvStrapsReBar) by terminatorul brought Resizable
   BAR to RTX 20 and GTX 16 cards first, with a modified BIOS. It builds on
   [ReBarUEFI](https://github.com/xCuri0/ReBarUEFI) by xCuri0.
+- [NVIDIA Profile Inspector](https://github.com/Orbmu2k/nvidiaProfileInspector) (MIT) lists the
+  numbers of NVIDIA's Resizable BAR settings, which the window for the games switches. NVIDIA's own
+  [NVAPI](https://github.com/NVIDIA/nvapi) headers (MIT) describe how.
+- [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT) showed which of Windows' reports mean
+  a frame, and checked our frame rates.
 - [nouveau](https://nouveau.freedesktop.org/) documents where the cards say how much memory they
   have.
 - The [PCI ID Repository](https://pci-ids.ucw.cz/) lists which device numbers belong to which chip.

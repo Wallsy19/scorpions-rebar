@@ -44,6 +44,11 @@ pub mod model {
         pub label: &'static str,
         pub mb: u64,
         pub read_only: bool,
+        /// What the firmware answers to a write, or to what should put it on the drive.
+        pub write_fails: Status,
+        pub flush_fails: Status,
+        /// The firmware says yes to a new file and keeps nothing.
+        pub forgets: bool,
     }
 
     #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -648,14 +653,20 @@ pub mod model {
             let there = with(|m| {
                 let part = &mut m.parts[part];
                 if mode & 2 != 0 && part.read_only {
-                    return None;
+                    return Err(WRITE_PROTECTED);
+                }
+                if mode >> 63 == 1 && part.forgets {
+                    return Ok(name.clone());
                 }
                 if mode >> 63 == 1 && key_of(part, &name).is_none() {
                     part.files.insert(name.clone(), vec![]);
                 }
-                key_of(part, &name).or_else(|| (children(part, &name).len() > 2).then(|| name.clone()))
+                key_of(part, &name).or_else(|| (children(part, &name).len() > 2).then(|| name.clone())).ok_or(NOT_FOUND)
             });
-            let Some(name) = there else { return NOT_FOUND };
+            let name = match there {
+                Ok(name) => name,
+                Err(status) => return status,
+            };
             *f = file(part, Some(name));
         }
         0
@@ -663,8 +674,9 @@ pub mod model {
     unsafe extern "efiapi" fn close(_f: *mut File) -> Status {
         0
     }
-    unsafe extern "efiapi" fn flush(_f: *mut File) -> Status {
-        0
+    unsafe extern "efiapi" fn flush(f: *mut File) -> Status {
+        let part = unsafe { (*f.cast::<Open>()).part };
+        with(|m| m.parts[part].flush_fails)
     }
     unsafe extern "efiapi" fn delete(f: *mut File) -> Status {
         let o = unsafe { &*f.cast::<Open>() };
@@ -699,6 +711,14 @@ pub mod model {
     }
     unsafe extern "efiapi" fn write(f: *mut File, n: *mut usize, p: *const c_void) -> Status {
         let o = unsafe { &*f.cast::<Open>() };
+        let fails = with(|m| m.parts[o.part].write_fails);
+        if fails != 0 {
+            unsafe { *n = 0 };
+            return fails;
+        }
+        if with(|m| m.parts[o.part].forgets) {
+            return 0;
+        }
         let bytes = unsafe { std::slice::from_raw_parts(p.cast::<u8>(), *n) }.to_vec();
         with(|m| m.parts[o.part].files.insert(o.name.clone().unwrap(), bytes));
         0
@@ -839,7 +859,7 @@ pub mod model {
                     }
                 }
                 let saved = m.parts[m.own].files.get("\\scorpions-rebar.txt").map(|t| String::from_utf8_lossy(t).into_owned());
-                if m.writes > 0 && !m.parts[m.own].read_only && !saved.is_some_and(|t| t.contains("step: the system is started")) {
+                if m.writes > 0 && !m.parts[m.own].read_only && m.parts[m.own].write_fails == 0 && !m.parts[m.own].forgets && !saved.is_some_and(|t| t.contains("step: the system is started")) {
                     bad.push("the report was not saved before the system started".into());
                 }
             }
@@ -1516,12 +1536,59 @@ fn a_card_that_does_not_say_its_memory_gets_8_gb() {
 }
 
 #[test]
-fn a_stick_that_cannot_be_written_still_works() {
-    let mut m = pc(Board::Intel, mine());
-    m.parts[0].read_only = true;
+fn a_stick_that_cannot_be_written_still_works_and_the_screen_says_so() {
+    type Change = fn(&mut Part);
+    let ways: [(Change, &str); 7] = [
+        (|p| p.forgets = true, "NOT saved: the BIOS said it was saved, but the file is not there."),
+        (|p| p.read_only = true, "NOT saved: the BIOS can only read this drive, not write to it (status 0x8000000000000008)"),
+        (|p| p.write_fails = ACCESS_DENIED, "NOT saved: the BIOS can only read this drive"),
+        (|p| p.write_fails = VOLUME_FULL, "NOT saved: the drive is full"),
+        (|p| p.write_fails = DEVICE_ERROR, "NOT saved: the drive has an error"),
+        (|p| p.write_fails = (1 << 63) | 9, "NOT saved: the file was not written whole (status 0x8000000000000009)"),
+        (|p| p.flush_fails = (1 << 63) | 9, "NOT saved: the file did not reach the drive (status 0x8000000000000009)"),
+    ];
+    for (change, says) in ways {
+        for key in [None, Some('r'), Some('n')] {
+            let mut m = pc(Board::Intel, mine());
+            change(&mut m.parts[0]);
+            m.keys.extend(key.map(|k| (3, k)));
+            let (_, after, _) = boot(m);
+            clean(&after);
+            let text = shown(&after);
+            assert_eq!(text.contains(says), key != Some('n'), "{key:?}, {says}:\n{}", after.text);
+            assert!(!text.contains("The report is \\scorpions-rebar.txt"), "{key:?}, {says}:\n{}", after.text);
+            assert_eq!(text.contains("formatted as FAT32"), key != Some('n'));
+            assert_eq!(text.contains("in 5 seconds"), key.is_none());
+            assert_eq!((after.big_when_started, after.waiting), (key.is_none(), key == Some('r')), "{key:?}, {says}");
+        }
+    }
+}
+
+#[test]
+fn a_failed_start_that_cannot_be_noted_is_said_on_the_screen() {
+    for read_only in [false, true] {
+        let mut m = pc(Board::RyzenLow, mine());
+        m.comes_back = true;
+        m.parts[0].read_only = read_only;
+        let (before, after, frame) = boot(m);
+        clean(&after);
+        untouched(&before, &after, frame);
+        let text = shown(&after);
+        assert!(text.contains("Windows did not start") && after.waiting, "{}", after.text);
+        assert_eq!(text.contains("The report was NOT saved"), read_only, "{}", after.text);
+        assert_eq!(text.contains("take the stick out first"), read_only, "{}", after.text);
+        assert_eq!(text.contains("The report is \\scorpions-rebar.txt"), !read_only, "{}", after.text);
+    }
+}
+
+#[test]
+fn the_report_says_which_drive_it_is_on() {
+    let mut m = pc(Board::RyzenLow, mine());
+    m.keys.push_back((3, 'r'));
     let (_, after, _) = boot(m);
     clean(&after);
-    assert!(after.big_when_started);
+    assert!(shown(&after).contains("The report is \\scorpions-rebar.txt on the drive this program was started from (1000 MB SCORPION)."), "{}", after.text);
+    assert!(after.parts[0].files.contains_key(REPORT_FILE));
 }
 
 #[test]

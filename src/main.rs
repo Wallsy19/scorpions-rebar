@@ -30,7 +30,7 @@ mod uefi;
 use core::ffi::c_void;
 use core::fmt::Write;
 use core::ptr::{null, null_mut};
-use files::{FAILED, REPORT, System};
+use files::{FAILED, NotSaved, REPORT, System};
 use launch::Ended;
 use report::{Both, GREEN, LIGHT_RED, Out, PLAIN, RED, Screen, Size, WHITE, YELLOW, mb};
 use uefi::*;
@@ -128,8 +128,8 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         } else {
             ask(st, &mut screen, Some(10))
         };
-        if let Some(p) = own.filter(|_| failed) {
-            let _ = files::save(bs, p, FAILED, None);
+        if failed {
+            let _ = files::save(bs, own, FAILED, None);
         }
         if choice == Choice::Normal {
             return plain(image, st, &mut screen, list, "");
@@ -141,11 +141,6 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
             return plain(image, st, &mut screen, list, "");
         }
 
-        let mut keep = |o: &Out| {
-            if let Some(p) = own {
-                let _ = files::save(bs, p, REPORT, Some(o));
-            }
-        };
         let mut pc = pc::Pc::NEW;
         pc::look(bs, &mut out, &mut pc);
         let plan = plan(bs, &mut out, &pc);
@@ -167,10 +162,17 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
             }
         }
         screen.paint(PLAIN);
-        keep(&out);
+        let drive = files::drive(bs, own);
+        let saved = files::save(bs, own, REPORT, Some(&out));
         if choice == Choice::Report {
-            let _ = writeln!(screen, "\nNothing was changed. The report is {REPORT} on this stick or partition.");
+            let _ = writeln!(screen, "\nNothing was changed.");
+            where_it_is(&mut screen, saved, &drive);
             return restart(st, &mut screen);
+        }
+        if saved.is_err() {
+            where_it_is(&mut screen, saved, &drive);
+            let _ = writeln!(screen, "It goes on without a report in 5 seconds.\n");
+            (bs.stall)(5_000_000);
         }
         let (card, at, give) = match plan {
             Ok(p) => p,
@@ -193,28 +195,61 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         let _ = writeln!(screen, "Starting {} with the window. The screen can stay dark for a minute or two.", target.title());
         screen.paint(PLAIN);
         let _ = writeln!(screen, "If nothing comes after 5 minutes: hold the power button, then start normally.");
+        // A drive that cannot be written to was named above already.
+        let mut keep = |o: &Out| {
+            let _ = files::save(bs, own, REPORT, Some(o));
+        };
         let mut start = || (bs.start_image)(program, null_mut(), null_mut());
         let ended = launch::launch(bs, &mut out, &card, (at, give), target.os, &mut keep, &mut start);
         let _ = writeln!(out, "\nended: {ended:?}");
-        keep(&out);
-        if let Some(p) = own {
-            let _ = files::save(bs, p, FAILED, Some(&out));
-        }
+        let saved = files::save(bs, own, REPORT, Some(&out));
+        let noted = files::save(bs, own, FAILED, Some(&out));
         screen.paint(LIGHT_RED);
         match ended {
             Ended::Untouched(why) | Ended::Back(why) => {
                 let _ = writeln!(screen, "\nIt did not work: {why}. Everything was put back.");
                 screen.paint(PLAIN);
+                where_it_is(&mut screen, saved, &drive);
+                next_time(&mut screen, noted);
                 restart(st, &mut screen)
             }
             Ended::NotBack(why) => {
                 // The screen may show nothing any more: it restarts by itself.
                 let _ = writeln!(screen, "\nIt did not work: {why}. The PC restarts, which puts everything back.");
                 screen.paint(PLAIN);
+                where_it_is(&mut screen, saved, &drive);
+                next_time(&mut screen, noted);
                 (bs.stall)(5_000_000);
                 reset(st)
             }
         }
+    }
+}
+
+/// Where the report is, or why there is none and what to do about it.
+fn where_it_is(screen: &mut Screen, saved: Result<(), NotSaved>, drive: &System) {
+    match saved {
+        Ok(()) => {
+            let _ = writeln!(
+                screen,
+                "The report is {REPORT} on the drive this program was started from ({}). If Windows does not show that drive, it has no drive letter.",
+                drive.place()
+            );
+        }
+        Err(why) => {
+            screen.paint(YELLOW);
+            let _ = writeln!(screen, "The report was NOT saved: {why}. For a report, put this program on a USB stick or partition formatted as FAT32.");
+            screen.paint(PLAIN);
+        }
+    }
+}
+
+/// Without the note of a failed start, the next one goes on by itself again.
+fn next_time(screen: &mut Screen, noted: Result<(), NotSaved>) {
+    if noted.is_err() {
+        screen.paint(YELLOW);
+        let _ = writeln!(screen, "The next start cannot know about this either: take the stick out first, or press N there.");
+        screen.paint(PLAIN);
     }
 }
 

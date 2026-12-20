@@ -218,9 +218,14 @@ pub fn copy(root: &str, package: Package) -> Result<(), String> {
     // The one the PC starts comes last, when all it needs is there.
     let first = |f: &&File| !f.path.ends_with("BOOTX64.EFI");
     let files = package.files();
-    for f in files.iter().filter(first).chain(files.iter().filter(|f| !first(f))) {
-        fs::rename(new(f), format!("{root}{}", f.path))
-            .map_err(|e| format!("{}: {e}. It may not start now: please run this setup again before you restart.", f.path))?;
+    for (i, f) in files.iter().filter(first).chain(files.iter().filter(|f| !first(f))).enumerate() {
+        if let Err(e) = fs::rename(new(f), format!("{root}{}", f.path)) {
+            if i == 0 {
+                files.iter().for_each(|f| drop(fs::remove_file(new(f))));
+                return Err(format!("{}: {e}. Is it open? Close it and try again. Nothing was changed.", f.path));
+            }
+            return Err(format!("{}: {e}. It may not start now: please run this setup again before you restart.", f.path));
+        }
     }
     if secure_before {
         for p in package.leftovers() {

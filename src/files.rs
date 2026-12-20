@@ -67,15 +67,35 @@ unsafe fn root(bs: &BootServices, partition: Handle) -> Option<*mut File> {
     }
 }
 
+/// Why a file was not saved: the step that failed, and the firmware's answer (0: it gave none).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct NotSaved(pub &'static str, pub Status);
+
+impl fmt::Display for NotSaved {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.1 {
+            UNSUPPORTED | WRITE_PROTECTED | ACCESS_DENIED => "the BIOS can only read this drive, not write to it",
+            VOLUME_FULL => "the drive is full",
+            DEVICE_ERROR | VOLUME_CORRUPTED => "the drive has an error",
+            _ => self.0,
+        })?;
+        if self.1 != 0 {
+            write!(f, " (status {:#x})", self.1)?;
+        }
+        Ok(())
+    }
+}
+
 /// `text` as the whole of `name` on `partition`; none: the file goes.
 ///
 /// # Safety
 /// As for [`root`].
-pub unsafe fn save(bs: &BootServices, partition: Handle, name: &str, text: Option<&Out>) -> Result<(), &'static str> {
+pub unsafe fn save(bs: &BootServices, partition: Option<Handle>, name: &str, text: Option<&Out>) -> Result<(), NotSaved> {
     let path = wide::<48>(name);
+    let Some(partition) = partition else { return Err(NotSaved("the BIOS does not say which drive this program is on", 0)) };
     // SAFETY: as the caller says; every pointer comes from the firmware.
     unsafe {
-        let Some(root) = root(bs, partition) else { return Err("the firmware cannot write to this partition") };
+        let Some(root) = root(bs, partition) else { return Err(NotSaved("the BIOS cannot open this drive", 0)) };
         let mut file: *mut File = null_mut();
         // An older one goes first, so that none of it is left at the end.
         if ((*root).open)(root, &mut file, path.as_ptr(), READ | WRITE, 0) == 0 {
@@ -86,20 +106,42 @@ pub unsafe fn save(bs: &BootServices, partition: Handle, name: &str, text: Optio
             return Ok(());
         };
         let mut file: *mut File = null_mut();
-        if ((*root).open)(root, &mut file, path.as_ptr(), READ | WRITE | CREATE, 0) != 0 {
+        let status = ((*root).open)(root, &mut file, path.as_ptr(), READ | WRITE | CREATE, 0);
+        if status != 0 {
             ((*root).close)(root);
-            return Err("the file could not be made");
+            return Err(NotSaved("the file could not be made", status));
         }
         let mut written = text.len;
         let status = ((*file).write)(file, &mut written, text.buf.cast::<c_void>());
-        ((*file).flush)(file);
+        let flushed = ((*file).flush)(file);
         ((*file).close)(file);
+        // Looked for again: a firmware may say yes to all of it and write nothing.
+        let found = exists(root, &path);
         ((*root).close)(root);
         if status != 0 || written != text.len {
-            return Err("it was not written whole");
+            return Err(NotSaved("the file was not written whole", status));
+        }
+        if flushed != 0 {
+            return Err(NotSaved("the file did not reach the drive", flushed));
+        }
+        if !found {
+            return Err(NotSaved("the BIOS said it was saved, but the file is not there", 0));
         }
     }
     Ok(())
+}
+
+/// `partition` with its size and name, for [`System::place`].
+///
+/// # Safety
+/// As for [`root`].
+pub unsafe fn drive(bs: &BootServices, partition: Option<Handle>) -> System {
+    let mut s = System { partition: partition.unwrap_or(null_mut()), ..System::NONE };
+    if partition.is_some() {
+        // SAFETY: as the caller says.
+        unsafe { volume(bs, &mut s) };
+    }
+    s
 }
 
 /// Whether `name` is on `partition`.

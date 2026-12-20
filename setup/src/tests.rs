@@ -327,6 +327,7 @@ fn both_versions_are_packed() {
     let names = |p: Package| p.files().iter().map(|f| f.path).collect::<Vec<_>>();
     for p in [Package::Plain, Package::Secure] {
         assert!(names(p).contains(&r"EFI\BOOT\BOOTX64.EFI"));
+        assert_eq!(names(p)[0], "Scorpions-Rebar-Games.exe");
         assert!(p.files().iter().all(|f| !f.data.is_empty()));
     }
     // The plain one is the program itself; the other starts with shim and carries the key.
@@ -368,8 +369,23 @@ fn copying_changes_only_our_files() {
     crate::work::copy(&root, Package::Plain).unwrap();
     assert!(crate::work::copy(&root, Package::Secure).unwrap_err().contains("another system"));
     assert_eq!(std::fs::read(dir.join(r"EFI\BOOT\grubx64.efi")).unwrap(), b"linux");
-    assert_eq!(std::fs::read(dir.join(r"EFI\BOOT\BOOTX64.EFI")).unwrap(), Package::Plain.files()[0].data);
+    assert_eq!(std::fs::read(dir.join(r"EFI\BOOT\BOOTX64.EFI")).unwrap(), Package::Plain.files()[1].data);
     all.clear();
+
+    // The window for the games is open: nothing is replaced, and nothing is left beside it.
+    std::fs::remove_file(dir.join(r"EFI\BOOT\grubx64.efi")).unwrap();
+    let boot = dir.join(r"EFI\BOOT\BOOTX64.EFI");
+    std::fs::write(&boot, "older").unwrap();
+    let open = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 1)
+        .open(dir.join("Scorpions-Rebar-Games.exe"))
+        .unwrap();
+    assert!(crate::work::copy(&root, Package::Secure).unwrap_err().contains("Is it open?"));
+    assert_eq!(std::fs::read(&boot).unwrap(), b"older");
+    assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".new")));
+    drop(open);
+    crate::work::copy(&root, Package::Secure).unwrap();
+    assert!(dir.join("scorpions-rebar.cer").exists());
+
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(crate::disks::contents(&root), Contents::Unreadable, "gone is not empty");
 }
@@ -379,6 +395,7 @@ fn the_next_steps_fit_the_pc() {
     let pc = |uefi, secure_boot, old_disk, encrypted, maker: &str| Pc { uefi: Some(uefi), secure_boot, old_disk, encrypted, maker: maker.into() };
     let new = pc(true, false, false, false, "ASUSTeK COMPUTER INC.");
     let t = steps::next(&new, Package::Plain, true, 'E');
+    assert!(t.contains("Scorpions-Rebar-Games.exe on the stick"));
     assert!(t.contains("press F8") && t.contains("Secure Boot stays off") && !t.contains("CSM") && !t.contains("Enroll"));
     let t = steps::next(&new, Package::Secure, true, 'E');
     assert!(t.contains("Turn Secure Boot ON") && t.contains("Enroll key from disk") && t.contains("d6 a7 e5 2c"));
@@ -386,6 +403,7 @@ fn the_next_steps_fit_the_pc() {
     assert!(old.old_way() && !new.old_way());
     assert!(pc(true, true, true, false, "").old_way(), "started through such a stick already");
     let t = steps::next(&old, Package::Plain, false, 'D');
+    assert!(t.contains("Scorpions-Rebar-Games.exe on D:."));
     assert!(t.contains("F12") && t.contains("Leave CSM as it is") && t.contains("recovery key") && t.contains("Not every BIOS"));
     let t = steps::next(&old, Package::Secure, true, 'D');
     assert!(t.contains("Turn CSM OFF") && !t.contains("the PC is as before"), "with CSM off it is not");

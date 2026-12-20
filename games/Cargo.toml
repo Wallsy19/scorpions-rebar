@@ -1,0 +1,28 @@
+[package]
+name = "scorpions-rebar-games"
+version = "1.3.0"
+edition = "2024"
+license-file = "../LICENSE.md"
+description = "Switches Resizable BAR on or off for each game, and measures what it does"
+repository = "https://github.com/Wallsy19/scorpions-rebar"
+publish = false
+build = "build.rs"
+
+# A project of its own beside the program: that one runs before Windows, this one in it.
+[workspace]
+
+[lib]
+name = "games"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scorpions-rebar-games"
+path = "src/main.rs"
+test = false
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

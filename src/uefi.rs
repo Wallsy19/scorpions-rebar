@@ -275,3 +275,8 @@ pub struct GopInfo {
 pub const WIDTH_U16: u32 = 1;
 pub const NOT_FOUND: Status = (1 << 63) | 14;
 pub const UNSUPPORTED: Status = (1 << 63) | 3;
+pub const DEVICE_ERROR: Status = (1 << 63) | 7;
+pub const WRITE_PROTECTED: Status = (1 << 63) | 8;
+pub const VOLUME_CORRUPTED: Status = (1 << 63) | 10;
+pub const VOLUME_FULL: Status = (1 << 63) | 11;
+pub const ACCESS_DENIED: Status = (1 << 63) | 15;

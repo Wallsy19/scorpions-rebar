@@ -1,0 +1,35 @@
+SCORPION'S REBAR {VERSION}
+Resizable BAR for NVIDIA RTX 20 and GTX 16 cards, and RTX 30, 40 and 50
+cards on boards without a Resizable BAR setting, with nothing flashed.
+
+USE AT YOUR OWN RISK. Read the page first: https://github.com/Wallsy19/scorpions-rebar
+
+This stick is for Secure Boot OFF. Secure Boot on? Use the other zip,
+Scorpions-Rebar-{VERSION}-Secure-Boot.zip.
+
+1. Unpack this zip onto an empty USB stick (FAT32), so that the stick
+   holds EFI\BOOT\BOOTX64.EFI.
+2. BIOS setup: Above 4G Decoding ON, Secure Boot OFF.
+   BitLocker or device encryption? Have your recovery key ready first.
+3. Restart, open the boot menu (F12, F8 or F11) and pick the stick (UEFI:).
+4. ENTER = Windows or Linux with the big window
+   N     = Windows or Linux as always
+   R     = only a report, changes nothing
+   With Windows and Linux on the PC, it then asks which one: press its
+   number.
+
+THEN, IN WINDOWS: open Scorpions-Rebar-Games.exe on this stick. NVIDIA's
+driver uses the big window only for the games on its own list. There you
+turn it on for all your games with one click, and "Find the best" measures
+a game and leaves it at the best setting: faster, or as fast and
+smoother.
+
+The window stays open until you restart. Restart without the stick and the
+PC is as before. NVIDIA's settings stay as you set them: "Undo everything"
+puts them back.
+
+If it does not work: restart without the stick, and open an issue on the
+page with scorpions-rebar.txt from the stick.
+
+Copyright (C) 2026 Wallsy. Free for private use. No sharing, no changes,
+no sale: see LICENSE.md.

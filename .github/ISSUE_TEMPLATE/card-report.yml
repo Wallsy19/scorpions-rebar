@@ -39,7 +39,7 @@ body:
     id: report
     attributes:
       label: The report
-      description: Paste scorpions-rebar.txt from the stick. It holds device numbers and addresses, no serial numbers and no names.
+      description: Paste scorpions-rebar.txt from the stick or partition the program was started from. It holds device numbers and addresses, no serial numbers and no names. No report there? Say so, and whether that drive is FAT32 or NTFS.
       render: text
     validations:
       required: true

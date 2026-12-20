@@ -2,8 +2,8 @@ SCORPION'S REBAR {VERSION}, FOR PCS WITH SECURE BOOT ON
 Resizable BAR for NVIDIA cards, with nothing flashed.
 
 USE AT YOUR OWN RISK. Read the page first: https://github.com/Wallsy19/scorpions-rebar
-Works on our own test PC with Secure Boot on. Other PCs have not been
-tried yet: please tell us how it went on the page.
+Works on our own test PC with Secure Boot on, and on one other. Please
+tell us on the page how it went on yours.
 
 This stick starts through shim, the loader Linux uses, which Microsoft
 has signed (Fedora's, unchanged). shim starts only programs you have
@@ -32,8 +32,15 @@ approved: the first time, you approve this program's key, once.
 4. ENTER = Windows with the big window      N = Windows as always
    R     = only a report, changes nothing
 
-It is on for every game until you restart. Restart without the stick and
-the PC is as before. The approved key stays in shim's own list on this
+THEN, IN WINDOWS: open Scorpions-Rebar-Games.exe on this stick. NVIDIA's
+driver uses the big window only for the games on its own list. There you
+turn it on for all your games with one click, and "Find the best" measures
+a game and leaves it at the best setting: faster, or as fast and
+smoother.
+
+The window stays open until you restart. Restart without the stick and the
+PC is as before. NVIDIA's settings stay as you set them: "Undo everything"
+puts them back. The approved key stays in shim's own list on this
 PC: shim starts programs signed with it (and some Linux systems also
 accept drivers signed with it). The BIOS's own Secure Boot keys are not
 touched.

@@ -1,0 +1,16 @@
+name: My games
+description: Send the results of Scorpion's Rebar Games
+title: "[games] "
+body:
+  - type: textarea
+    id: results
+    attributes:
+      label: The results
+      description: In Scorpion's Rebar Games, press "Results to send...", then "Copy", and paste them here. They hold your card, processor, board, Windows and driver version, and the games you measured. No names, no folders and no other games.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else (graphics settings, where in the game you measured, what looked or felt different)

@@ -1,10 +1,11 @@
 <#
 .SYNOPSIS
-Builds the Secure Boot stick of Scorpion's Rebar into dist\stick-secure-boot.
+Builds both sticks of Scorpion's Rebar: dist\stick (Secure Boot off) and dist\stick-secure-boot.
 
 .DESCRIPTION
-The stick starts through Fedora's shim, which Microsoft signed; shim starts this program once the
-person at the PC has approved the project's key in shim's key manager. On the stick:
+Both hold Scorpions-Rebar-Games.exe, the window for the games in Windows.
+The Secure Boot stick starts through Fedora's shim, which Microsoft signed; shim starts this program once the
+person at the PC has approved the project's key in shim's key manager. On that stick:
   EFI\BOOT\BOOTX64.EFI   Fedora's shim 16.1, unchanged
   EFI\BOOT\mmx64.efi     Fedora's key manager (MokManager), unchanged
   EFI\BOOT\grubx64.efi   this program, signed with the project's key (shim starts that name)
@@ -74,9 +75,12 @@ foreach ($name in $pinned.Keys) {
     if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $pinned[$name]) { throw "$name from Fedora is not the expected file" }
 }
 
-# The program, built as always; shim needs its .sbat section.
+# The program, built as always; shim needs its .sbat section. And the window for the games.
 Push-Location $repo
 try { Invoke-Tool 'cargo' @('build', '--release', '--target', 'x86_64-unknown-uefi') } finally { Pop-Location }
+Push-Location (Join-Path $repo 'games')
+try { Invoke-Tool 'cargo' @('build', '--release') } finally { Pop-Location }
+$games = Join-Path $repo 'games\target\release\scorpions-rebar-games.exe'
 $built = Join-Path $repo 'target\x86_64-unknown-uefi\release\scorpions-rebar.efi'
 $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($built))
 if (-not $text.Contains("sbat,1,SBAT Version,sbat,1,")) { throw "the program has no .sbat section" }
@@ -110,12 +114,18 @@ try {
 }
 Copy-Item (Join-Path $here 'scorpions-rebar.cer') $out
 Copy-Item (Join-Path $here 'SHIM LICENCES.txt') $out
-Copy-Item (Join-Path $repo 'LICENSE.md') $out
+$plain = Join-Path $repo 'dist\stick'
+if (Test-Path $plain) { Remove-Item $plain -Recurse -Force }
+New-Item -ItemType Directory -Force (Join-Path $plain 'EFI\BOOT') | Out-Null
+Copy-Item $built (Join-Path $plain 'EFI\BOOT\BOOTX64.EFI')
 $version = (Select-String -Path (Join-Path $repo 'Cargo.toml') -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-$readme = [IO.File]::ReadAllText((Join-Path $here 'READ ME FIRST.txt')).Replace('{VERSION}', $version)
-[IO.File]::WriteAllText((Join-Path $out 'READ ME FIRST.txt'), $readme, (New-Object Text.ASCIIEncoding))
-
-Get-ChildItem $out -Recurse -File | ForEach-Object {
-    '{0,-28} {1,9} bytes  {2}' -f $_.FullName.Substring($out.Length + 1), $_.Length, (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+foreach ($stick in @($plain, (Join-Path $repo 'stick')), @($out, $here)) {
+    Copy-Item (Join-Path $repo 'LICENSE.md') $stick[0]
+    Copy-Item $games (Join-Path $stick[0] 'Scorpions-Rebar-Games.exe')
+    $readme = [IO.File]::ReadAllText((Join-Path $stick[1] 'READ ME FIRST.txt')).Replace('{VERSION}', $version)
+    [IO.File]::WriteAllText((Join-Path $stick[0] 'READ ME FIRST.txt'), $readme, (New-Object Text.ASCIIEncoding))
+    "$($stick[0]), version $version"
+    Get-ChildItem $stick[0] -Recurse -File | ForEach-Object {
+        '  {0,-28} {1,9} bytes  {2}' -f $_.FullName.Substring($stick[0].Length + 1), $_.Length, (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+    }
 }
-"Secure Boot stick $version is in $out"
