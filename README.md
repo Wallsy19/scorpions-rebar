@@ -9,6 +9,11 @@ change to the card. A small program on a USB stick opens the window, then starts
 - **Nothing to undo.** Restart without the stick and the PC is exactly as before.
 - **Careful.** It only touches a card whose registers it knows, checks that the card really answers
   before it starts Windows or Linux, and puts everything back if anything is off.
+- **Secure Boot off or on.** The plain stick needs Secure Boot off; a second stick starts through
+  Linux's Microsoft-signed *shim* and keeps it on
+  ([new, not tested on a real PC yet](#with-secure-boot-on)).
+
+Download it from [Releases](../../releases).
 
 > [!WARNING]
 > This is new. It changes how the graphics card is set up while the PC starts. Use it at your own
@@ -21,7 +26,7 @@ change to the card. A small program on a USB stick opens the window, then starts
 | RTX 2060 6 GB (TU104, `10de:1e89`) | 8 GB | ✅ Works in Windows 10 and Windows 11, tested by us |
 | GTX 1650 (TU117, `10de:1f82`) | 4 GB | ✅ Works in Windows 11 on an Intel board (ASUS Prime B660, Core i5-12600KF), [reported in issue #1](../../issues/1) |
 | RTX 2060 12 GB (TU106, `10de:1f03`) | 16 GB | ✅ Works in Windows 11 on the same Intel board, [reported in issue #1](../../issues/1); its report file is still to come |
-| GTX 1650 (TU106, `10de:1f0a`), Quadro RTX 4000 (TU104) | 4 GB, 8 GB | 🟡 The same register works on Linux, [reported to geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize/issues); not tried with this program |
+| GTX 1650 (TU106, `10de:1f0a`), Quadro RTX 4000 (TU104) | 4 GB, 8 GB | 🟡 The same register works on Linux, reported to geforce-bar1-resize ([GTX 1650](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5), [Quadro RTX 4000](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/7)); not tried with this program |
 | RTX 2060 6 GB, 2060 Super, 2070 (TU106) and RTX 2070 Super, 2080, 2080 Super (TU104) | 8 GB | 🟡 Same chips as above, not tried yet |
 | RTX 2080 Ti (TU102), Titan RTX | 16 GB, 32 GB | 🟡 Same family, not tried yet |
 | GTX 1650 Super (TU116) | 4 GB | 🟡 The same register works on Linux, [reported in NvStrapsReBar #34](https://github.com/terminatorul/NvStrapsReBar/issues/34#issuecomment-7652711760); not tried with this program |
@@ -40,15 +45,16 @@ changes nothing, and [tell us how it went](../../issues/new/choose).
 
 | System | Status |
 |---|---|
-| Windows 11 | ✅ Works: the window is 8192 MB (256 without it), 8160 MB of it open to programs |
+| Windows 11 | ✅ Works: on our RTX 2060 6 GB the window is 8192 MB (256 without it), 8160 MB of it open to programs |
 | Windows 10 | ✅ Works, with the same numbers |
 | Linux that starts through UEFI (shim, GRUB or systemd-boot), installed or from a live stick | 🟡 Started the same way, with the window already open; not tried yet. On RTX 20 and GTX 16 cards, the register this program uses works under Linux ([GTX 1650](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5), [Quadro RTX 4000](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/7)) |
+| Windows or Linux with Secure Boot on, through the [Secure Boot stick](#with-secure-boot-on) | 🟡 New: checked file by file, not started on a real PC yet |
 | A system that starts the old way (MBR disk, "Legacy") | ❌ Not as it is: it has to start through UEFI first |
 
-Our test PC: Ryzen 5 5600X, Gigabyte B450M DS3H, NVIDIA driver 610.47, with CSM on in the BIOS setup.
-One Intel board works as well ([issue #1](../../issues/1)). Other Intel and AMD boards, CSM off, Linux
-and RTX 30 or newer cards have only been tried in simulation, so a report from such a PC helps the
-most.
+Our test PC: Ryzen 5 5600X, Gigabyte B450M DS3H, NVIDIA driver 610.47, with CSM on in the BIOS
+setup. One Intel board works as well ([issue #1](../../issues/1)). Other Intel and AMD boards, CSM
+off, Linux, Secure Boot on, and RTX 30 or newer cards have only been tried in simulation, so a report
+from such a PC helps the most.
 
 ## Before you start
 
@@ -69,15 +75,16 @@ Know this first:
 - **Online games:** some anti-cheat programs want Secure Boot on. With the Secure Boot stick it stays
   on, but no anti-cheat program has been tried with this yet. Do not use it for them if you are
   not sure.
-- **Linux:** with the plain stick Secure Boot has to be off; shim then starts GRUB as always. A Linux live stick
-  works as well: plug it in beside this program's stick, and pick Linux from the list. The screen
-  may stay dark until Linux's own graphics driver has started.
+- **Linux:** with the plain stick Secure Boot has to be off; shim then starts GRUB as always. A Linux
+  live stick works as well: plug it in beside this program's stick, and pick Linux from the list.
+  The screen may stay dark until Linux's own graphics driver has started.
 - **Not tried yet:** sleep and hibernation with the window open. Shut down or restart instead.
 
 ## Use it
 
-1. Download the zip from [Releases](../../releases) and unpack it onto the empty USB stick, so that
-   the stick holds `EFI\BOOT\BOOTX64.EFI`.
+1. Download `Scorpions-Rebar-<version>.zip` from [Releases](../../releases) and unpack it onto the
+   empty USB stick, so that the stick holds `EFI\BOOT\BOOTX64.EFI`. (Secure Boot on? Take the
+   `-Secure-Boot` zip instead: see [With Secure Boot on](#with-secure-boot-on).)
 2. Restart, and open the one-time boot menu (F12 on Gigabyte, F8 on ASUS, F11 on MSI and ASRock;
    laptops differ). Pick the stick's `UEFI:` entry.
 3. Press a key:
@@ -101,17 +108,16 @@ rather than the one it has.
 
 ## With Secure Boot on
 
-For PCs that keep **Secure Boot on** there is a second zip, `Scorpions-Rebar-…-Secure-Boot.zip`. It
-starts through *shim*, the loader Linux uses, which Microsoft has signed: Fedora's, unchanged. shim
-starts only programs whose key you have approved, so the first time you approve this project's key,
-once.
+For PCs that keep **Secure Boot on** there is a second zip,
+`Scorpions-Rebar-<version>-Secure-Boot.zip`. It starts through *shim*, the loader Linux uses, which
+Microsoft has signed: Fedora's, unchanged. shim starts only programs whose key you have approved, so
+the first time you approve this project's key, once.
 
 > **Not tested on a real PC yet.** We will test it another day. If you want to try it before then,
 > you are free to: please tell us how it went in an [issue](../../issues), with `scorpions-rebar.txt`
 > from the stick. The stick has been checked file by file (Microsoft's signatures on shim, Fedora's
 > on its key manager, this project's on the program), but it has not yet started on a PC with
 > Secure Boot on. Linux with Secure Boot on has not been tried either.
-
 
 1. Unpack the zip onto an empty USB stick (FAT32), so that the stick holds `EFI\BOOT\BOOTX64.EFI`.
    Above 4G Decoding still has to be on. Start from the stick as above.
@@ -139,8 +145,8 @@ Know this too:
 
 The window is there for every program, until you restart. What a game makes of it differs:
 
-- Games that use it themselves can do so at once: through Vulkan, or in Windows 11 through DirectX 12's
-  *GPU upload heaps* (Windows 10 does not have those).
+- Games that use it themselves can do so at once: through Vulkan, or in Windows 11 through
+  DirectX 12's *GPU upload heaps* (Windows 10 does not have those).
 - For all other games on Windows **NVIDIA's driver decides, game by game**, from a list made by
   NVIDIA. With [NVIDIA Profile Inspector](https://github.com/Orbmu2k/nvidiaProfileInspector) (only
   from that page: there are fake ones) you can turn it on for any game: the *rBAR* settings of its
@@ -165,9 +171,9 @@ The program says why on the screen and saves a report as `scorpions-rebar.txt` o
 
 After a try that ended badly it waits for a key the next time, so a forgotten stick does no harm.
 
-The report holds your PC's device numbers and addresses, its BIOS name, and the systems it found:
-their names in the boot menu, their start files, and the size and name of their partitions. No
-serial numbers and none of your files. Nothing is ever sent anywhere.
+The report holds your PC's device numbers and addresses, its BIOS name, whether Secure Boot was on,
+and the systems it found: their names in the boot menu, their start files, and the size and name of
+their partitions. No serial numbers and none of your files. Nothing is ever sent anywhere.
 
 ## What it does
 
@@ -231,6 +237,8 @@ New here, and as far as we know not done before: a loader that does it before **
 **Linux** starts, with nothing flashed.
 
 Made for [Scorpion EMU](https://github.com/Wallsy19/scorpion-emu), but it does not need it.
+
+If it helps you, you can [support it on Ko-fi](https://ko-fi.com/wallsy24). It stays free either way.
 
 ## Licence
 
