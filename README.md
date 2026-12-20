@@ -11,7 +11,7 @@ change to the card. A small program on a USB stick opens the window, then starts
   before it starts Windows or Linux, and puts everything back if anything is off.
 - **Secure Boot off or on.** The plain stick needs Secure Boot off; a second stick starts through
   Linux's Microsoft-signed *shim* and keeps it on ([see below](#with-secure-boot-on)): it works on
-  our own test PC.
+  our own test PC and on one other.
 
 Download it from [Releases](../../releases).
 
@@ -26,7 +26,7 @@ Download it from [Releases](../../releases).
 | RTX 2060 6 GB (TU104, `10de:1e89`) | 8 GB | ✅ Works in Windows 10 and Windows 11, tested by us |
 | GTX 1650 (TU117, `10de:1f82`) | 4 GB | ✅ Works in Windows 11 on an Intel board (ASUS Prime B660, Core i5-12600KF), [reported in issue #1](../../issues/1) |
 | RTX 2060 12 GB (TU106, `10de:1f03`) | 16 GB | ✅ Works in Windows 11 on the same Intel board, also with Secure Boot on: 16 GB, seen in HWiNFO64, [reported in issue #1](../../issues/1) |
-| RTX 2070 (TU106) | 8 GB | ✅ Works in Windows 11 on an Intel board (H510M-K R2.0, Core i5-10400F): 8192 MB, seen in `nvidia-smi` and GPU-Z, [reported in issue #2](../../issues/2) |
+| RTX 2070 (TU106) | 8 GB | ✅ Works in Windows 11 on an Intel board (ASUS Prime H510M-K R2.0, Core i5-10400F) with the Secure Boot version, from an SSD: 8192 MB, seen in `nvidia-smi` and GPU-Z, [reported in issue #2](../../issues/2) |
 | GTX 1650 (TU106, `10de:1f0a`), Quadro RTX 4000 (TU104) | 4 GB, 8 GB | 🟡 The same register works on Linux, reported to geforce-bar1-resize ([GTX 1650](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5), [Quadro RTX 4000](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/7)); not tried with this program |
 | RTX 2060 6 GB, 2060 Super (TU106) and RTX 2070 Super, 2080, 2080 Super (TU104) | 8 GB | 🟡 Same chips as above, not tried yet |
 | RTX 2080 Ti (TU102), Titan RTX | 16 GB, 32 GB | 🟡 Same family, not tried yet |
@@ -49,17 +49,17 @@ changes nothing, and [tell us how it went](../../issues/new/choose).
 | Windows 11 | ✅ Works: on our RTX 2060 6 GB the window is 8192 MB (256 without it), 8160 MB of it open to programs |
 | Windows 10 | ✅ Works, with the same numbers |
 | Linux that starts through UEFI (shim, GRUB or systemd-boot), installed or from a live stick | 🟡 Started the same way, with the window already open; not tried yet. On RTX 20 and GTX 16 cards, the register this program uses works under Linux ([GTX 1650](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5), [Quadro RTX 4000](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/7)) |
-| Windows with Secure Boot on, through the [Secure Boot stick](#with-secure-boot-on) | ✅ Works on our own test PC: Secure Boot on, the window 8192 MB |
+| Windows with Secure Boot on, through the [Secure Boot stick](#with-secure-boot-on) | ✅ Works on our own test PC, and on an Intel PC with an RTX 2070 ([issue #2](../../issues/2)): Secure Boot on, the window 8192 MB |
 | Linux with Secure Boot on, through the Secure Boot stick | 🟡 Started the same way; not tried yet |
 | Windows installed the old way ("Legacy", MBR disk), on a board that also has UEFI | ✅ Started the new way, after one Windows command, without installing Windows again: see [Windows installed the old way](#windows-installed-the-old-way). Our own test PC starts like this, also with Secure Boot on |
 | A board without UEFI (roughly before 2011), or Linux installed the old way | ❌ Not possible: the program needs UEFI, and so does the system it starts |
 
 Our test PC: Ryzen 5 5600X, Gigabyte B450M DS3H, NVIDIA driver 610.47, Windows installed the old
 way. It works with CSM on and Secure Boot off (the plain stick), and with CSM off and Secure Boot on
-(the Secure Boot stick). Two Intel boards work as well ([issue #1](../../issues/1),
-[issue #2](../../issues/2)), one of them also with Secure Boot on: its owner signed the program with
-their own key, [see below](#with-secure-boot-on). Other Intel and AMD boards, Linux, and RTX 30 or newer cards
-have only been tried in simulation, so a report from such a PC helps the most.
+(the Secure Boot stick). Two Intel boards work as well, both with Secure Boot on: one with the Secure
+Boot stick ([issue #2](../../issues/2)), the other with a key of its owner's
+([issue #1](../../issues/1), [see below](#with-secure-boot-on)). Other Intel and AMD boards, Linux,
+and RTX 30 or newer cards have only been tried in simulation, so a report from such a PC helps the most.
 
 ## Before you start
 
@@ -189,8 +189,9 @@ Microsoft has signed: Fedora's, unchanged. shim starts only programs whose key y
 the first time you approve this project's key, once.
 
 > **Works on our own test PC** (Gigabyte B450M DS3H, RTX 2060 6 GB, Windows installed the old way):
-> with Secure Boot on, the window was 8192 MB in Windows. Other PCs and Linux with Secure Boot on
-> have not been tried yet: please tell us how it went in an [issue](../../issues), with
+> with Secure Boot on, the window was 8192 MB in Windows. The same was
+> [reported](../../issues/2) from an Intel PC (ASUS Prime H510M-K R2.0, RTX 2070). Linux with Secure
+> Boot on has not been tried yet: please tell us how it went in an [issue](../../issues), with
 > `scorpions-rebar.txt` from the stick.
 
 1. Unpack the zip onto an empty USB stick (FAT32), so that the stick holds `EFI\BOOT\BOOTX64.EFI`.
@@ -240,8 +241,10 @@ Do not expect wonders: some games gain, some do nothing, some lose a little. In 
 with an emulator on an RTX 2060 6 GB, data reached the card faster, but the frame rate did not rise.
 On an RTX 2060 12 GB, with the Profile Inspector setting, about 8% more frames in some games were
 [reported](../../issues/1). On an RTX 2070, the Dead Space remake was [reported](../../issues/2) at 86
-fps with the window alone, and 101 (+17%) once NVIDIA's *rBAR* settings were turned on as well, in
-one spot of the game. Resident Evil 4 and 9 showed no higher peak.
+fps with the window alone, and 101 (+17%) once NVIDIA's *rBAR* settings were changed as well, in one
+spot of the game: in the *Global Driver Profile*, *Enable* and *Enable v2* on, *Options* 1 and *Size
+Limit* 1.5 GB. That game is on NVIDIA's list already (in driver 610.47), so the list alone may not be
+enough. Resident Evil 4 and 9 showed no higher peak.
 
 ## If it does not work
 
