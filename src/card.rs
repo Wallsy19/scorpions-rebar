@@ -1,4 +1,4 @@
-//! The graphics card: is it one this program knows, how much memory does it have, and are its
+//! The graphics cards: is each one this program knows, how much memory does it have, and are its
 //! registers laid out as they must be. Everything here only reads.
 
 use crate::cpu::mapped;
@@ -101,6 +101,27 @@ pub struct Card {
 }
 
 impl Card {
+    pub const NONE: Card = Card {
+        gpu: Dev::NONE,
+        bridge: Dev::NONE,
+        name: "",
+        kind: Kind::Strap,
+        memory: None,
+        sizes_at: 0,
+        control_at: 0,
+        stock: 0,
+        sizes: 0,
+        control: 0,
+        command: 0,
+        lo: 0,
+        hi: 0,
+        own_size: 0,
+        pref: [0; 3],
+        window: Range { base: 0, limit: 0 },
+        movers: [Mover::NONE; 8],
+        nmovers: 0,
+    };
+
     pub fn home(&self) -> u64 {
         u64::from(self.hi) << 32 | u64::from(self.lo & 0xffff_fff0)
     }
@@ -222,11 +243,45 @@ fn bar0(io: *mut PciIo, offset: u64) -> Option<u32> {
 /// What a card says of itself when it is left alone because its capability lists no big size.
 pub const SMALL: &str = "the card itself offers no window bigger than 256 MB (its own firmware has no Resizable BAR); this program never changes the card";
 
-/// The card, or why it is left alone.
+/// The most cards that get a window at one start.
+pub const MAX: usize = 4;
+
+/// The cards that get a window, and the others with why each is left alone.
+pub struct Found {
+    cards: [Card; MAX],
+    n: usize,
+    alone: [Alone; MAX],
+    m: usize,
+}
+
+/// A card left alone: its family's name, and why.
+pub type Alone = (&'static str, &'static str);
+
+impl Found {
+    pub const NONE: Found = Found { cards: [Card::NONE; MAX], n: 0, alone: [("", ""); MAX], m: 0 };
+
+    pub fn cards(&self) -> &[Card] {
+        &self.cards[..self.n]
+    }
+
+    pub fn alone(&self) -> &[Alone] {
+        &self.alone[..self.m]
+    }
+
+    pub fn leave(&mut self, name: &'static str, why: &'static str) {
+        if self.m < MAX {
+            self.alone[self.m] = (name, why);
+            self.m += 1;
+        }
+    }
+}
+
+/// Every card this program knows, each with its window or why it is left alone; an error only if
+/// none of them gets one: then why the first is left alone.
 ///
 /// # Safety
 /// `bs` is the firmware's, `pc` what it showed.
-pub unsafe fn find(bs: &BootServices, out: &mut Out, pc: &Pc) -> Result<Card, &'static str> {
+pub unsafe fn find(bs: &BootServices, out: &mut Out, pc: &Pc) -> Result<Found, &'static str> {
     let _ = writeln!(out, "\n== Graphics card ==");
     let mut unknown = false;
     for d in pc.functions().iter().filter(|d| d.vendor == 0x10de && d.is_display()) {
@@ -234,13 +289,50 @@ pub unsafe fn find(bs: &BootServices, out: &mut Out, pc: &Pc) -> Result<Card, &'
         let _ = writeln!(out, "NVIDIA {:02x}:{:02x}.{}: {:04x}, {}", d.bus, d.dev, d.func, d.device, f.map_or("not from the GTX 16 or the RTX 20 to 50 series", |f| f.name));
         unknown |= f.is_none();
     }
-    let mut cards = pc.functions().iter().filter(|d| d.vendor == 0x10de && d.is_display()).filter_map(|d| Some((d, family(d.device)?)));
-    let Some((gpu, fam)) = cards.next() else {
+    let known = || pc.functions().iter().filter(|d| d.vendor == 0x10de && d.is_display()).filter_map(|d| Some((d, family(d.device)?)));
+    let total = known().count();
+    if total == 0 {
         return Err(if unknown { "the NVIDIA card is not from a series this program knows (GTX 16, RTX 20 to 50)" } else { "no NVIDIA graphics card was found" });
-    };
-    if cards.next().is_some() {
-        let _ = writeln!(out, "more than one such card: the first is used");
     }
+    let mut found = Found::NONE;
+    let mut first = None;
+    for (k, (gpu, fam)) in known().enumerate() {
+        if total > 1 {
+            let _ = writeln!(out, "\ncard {} of {total}: {:02x}:{:02x}.{}", k + 1, gpu.bus, gpu.dev, gpu.func);
+        }
+        let got = if found.n == MAX {
+            Err("more cards than this program opens at one start")
+        } else {
+            // SAFETY: as the caller says.
+            unsafe { one(bs, out, pc, gpu, fam) }
+        };
+        // Two cards under one slot's window cannot both move: the second is left alone.
+        let got = got.and_then(|c| if found.cards().iter().any(|o| o.bridge.io == c.bridge.io) { Err("it shares its slot with another card") } else { Ok(c) });
+        match got {
+            Ok(c) => {
+                found.cards[found.n] = c;
+                found.n += 1;
+            }
+            Err(why) => {
+                if total > 1 {
+                    let _ = writeln!(out, "left alone: {why}");
+                }
+                first.get_or_insert(why);
+                found.leave(fam.name, why);
+            }
+        }
+    }
+    match first {
+        Some(why) if found.n == 0 => Err(why),
+        _ => Ok(found),
+    }
+}
+
+/// One card, or why it is left alone.
+///
+/// # Safety
+/// As for [`find`]; `gpu` one of its functions, of the family `fam`.
+unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family) -> Result<Card, &'static str> {
     let g = gpu.io;
     let Some(bridge) = pc.above(gpu) else { return Err("the slot's bridge above the card was not found") };
 

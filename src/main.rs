@@ -146,15 +146,22 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         let plan = plan(bs, &mut out, &pc);
         let _ = writeln!(Both(&mut out, &mut screen));
         match &plan {
-            Ok((card, at, give)) => {
+            Ok(p) => {
                 screen.paint(GREEN);
-                let _ = writeln!(
-                    Both(&mut out, &mut screen),
-                    "Card: {}, {} MB of memory. A window of {} fits at {at:#x}.",
-                    card.name,
-                    card.memory.map_or(0, mb),
-                    Size(*give)
-                );
+                for o in p.cards() {
+                    let _ = writeln!(
+                        Both(&mut out, &mut screen),
+                        "Card: {}, {} MB of memory. A window of {} fits at {:#x}.",
+                        o.card.name,
+                        o.card.memory.map_or(0, mb),
+                        Size(o.give),
+                        o.at
+                    );
+                }
+                screen.paint(YELLOW);
+                for (name, why) in p.alone() {
+                    let _ = writeln!(Both(&mut out, &mut screen), "Card: {name}: left alone, {why}.");
+                }
             }
             Err(why) => {
                 screen.paint(LIGHT_RED);
@@ -174,7 +181,7 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
             let _ = writeln!(screen, "It goes on without a report in 5 seconds.\n");
             (bs.stall)(5_000_000);
         }
-        let (card, at, give) = match plan {
+        let plan = match plan {
             Ok(p) => p,
             Err(_) => return plain(image, st, &mut screen, list, "Nothing was changed. "),
         };
@@ -200,7 +207,7 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
             let _ = files::save(bs, own, REPORT, Some(o));
         };
         let mut start = || (bs.start_image)(program, null_mut(), null_mut());
-        let ended = launch::launch(bs, &mut out, &card, (at, give), target.os, &mut keep, &mut start);
+        let ended = launch::launch(bs, &mut out, plan.cards(), target.os, &mut keep, &mut start);
         let _ = writeln!(out, "\nended: {ended:?}");
         let saved = files::save(bs, own, REPORT, Some(&out));
         let noted = files::save(bs, own, FAILED, Some(&out));
@@ -343,25 +350,84 @@ unsafe fn header(st: &SystemTable, out: &mut Out) {
     });
 }
 
-/// The card, the place and the size of its window, or why there is none. Only reads.
+/// The cards that get a window, each with its place and size, and the others with why each is left
+/// alone.
+struct Plan {
+    open: [launch::Open; card::MAX],
+    n: usize,
+    alone: card::Found,
+}
+
+impl Plan {
+    fn cards(&self) -> &[launch::Open] {
+        &self.open[..self.n]
+    }
+
+    fn alone(&self) -> &[card::Alone] {
+        self.alone.alone()
+    }
+}
+
+const NO_PLACE: &str = "no free place above 4 GB that the firmware reaches; is Above 4G Decoding on in the BIOS setup?";
+
+/// Every card with the place and the size of its window, or why none gets one (then why the first
+/// card does not). Only reads.
 ///
 /// # Safety
 /// `bs` is the firmware's, `pc` what it showed.
-unsafe fn plan(bs: &BootServices, out: &mut Out, pc: &pc::Pc) -> Result<(card::Card, u64, u32), &'static str> {
+unsafe fn plan(bs: &BootServices, out: &mut Out, pc: &pc::Pc) -> Result<Plan, &'static str> {
     // SAFETY: as the caller says.
-    unsafe {
-        let card = card::find(bs, out, pc)?;
-        let map = place::map(bs, out, pc, &card)?;
-        // A window smaller than the card's memory still helps; at least four times its own, and
-        // one the card can take.
-        let want = card.wanted();
-        for give in (want.saturating_sub(2).max(10)..=want).rev() {
-            if card.takes(give) && (1u64 << 20) << give >= card.own_size * 4 && let Some(at) = place::choose(out, &map, &card, give) {
-                return Ok((card, at, give));
+    let found = unsafe { card::find(bs, out, pc)? };
+    let many = found.cards().len() > 1;
+    let mut p = Plan { open: [launch::Open::NONE; card::MAX], n: 0, alone: card::Found::NONE };
+    for &(name, why) in found.alone() {
+        p.alone.leave(name, why);
+    }
+    // Each window with the room behind it, kept out of the places of the next.
+    let mut taken = [pc::Range::default(); card::MAX];
+    let mut first = None;
+    for (k, card) in found.cards().iter().enumerate() {
+        if many {
+            let _ = writeln!(out, "\n-- card {}: {} --", k + 1, card.name);
+        }
+        // SAFETY: as the caller says.
+        match unsafe { place(bs, out, pc, card, &taken[..p.n]) } {
+            Ok((at, give)) => {
+                taken[p.n] = pc::Range { base: at, limit: at + ((1u64 << 20) << give) + place::BEHIND - 1 };
+                p.open[p.n] = launch::Open { card: *card, at, give };
+                p.n += 1;
+            }
+            Err(why) => {
+                if many {
+                    let _ = writeln!(out, "left alone: {why}");
+                }
+                first.get_or_insert(why);
+                p.alone.leave(card.name, why);
             }
         }
     }
-    Err("no free place above 4 GB that the firmware reaches; is Above 4G Decoding on in the BIOS setup?")
+    match first {
+        Some(why) if p.n == 0 => Err(why),
+        _ => Ok(p),
+    }
+}
+
+/// The place and the size of one card's window, away from what is `taken`.
+///
+/// # Safety
+/// As for [`plan`].
+unsafe fn place(bs: &BootServices, out: &mut Out, pc: &pc::Pc, card: &card::Card, taken: &[pc::Range]) -> Result<(u64, u32), &'static str> {
+    // SAFETY: as the caller says.
+    let map = unsafe { place::map(bs, out, pc, card, taken)? };
+    // A window smaller than the card's memory still helps; at least four times its own, and one
+    // the card can take.
+    let want = card.wanted();
+    for give in (want.saturating_sub(2).max(10)..=want).rev() {
+        if card.takes(give) && (1u64 << 20) << give >= card.own_size * 4 && let Some(at) = place::choose(out, &map, card, give) {
+            return Ok((at, give));
+        }
+    }
+    Err(NO_PLACE)
 }
 
 /// Starts a system with nothing changed.

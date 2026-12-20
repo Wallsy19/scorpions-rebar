@@ -23,14 +23,16 @@ pub struct Map {
     amd: Option<Range>,
 }
 
+/// `taken`: the places other cards' windows get at this start.
+///
 /// # Safety
 /// `bs` is the firmware's, `pc` and `card` what it showed.
-pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card) -> Result<Map, &'static str> {
+pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken: &[Range]) -> Result<Map, &'static str> {
     let _ = writeln!(out, "\n== Addresses above 4 GB ==");
     let mut m = Map { used: Ranges::NONE, known: Ranges::NONE, floor: pc.memory_end.max(FOUR_GB), ceiling: 0, amd: None };
     let bits = physical_bits().clamp(36, 47);
     m.ceiling = (1 << bits) - 1;
-    for r in pc.kept.list() {
+    for r in pc.kept.list().iter().chain(taken) {
         m.used.push(*r);
     }
     // The windows of the other bridges and the BARs of every function that is not on the card.

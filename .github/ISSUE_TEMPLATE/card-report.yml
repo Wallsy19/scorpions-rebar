@@ -6,6 +6,7 @@ body:
     id: card
     attributes:
       label: Graphics card
+      description: More than one card in the PC? List each, and which slot it is in.
       placeholder: RTX 2070 Super 8 GB, Gigabyte
     validations:
       required: true

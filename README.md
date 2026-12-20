@@ -63,14 +63,17 @@ way. It works with CSM on and Secure Boot off (the plain stick), and with CSM of
 (the Secure Boot stick). Two Intel boards work as well, both with Secure Boot on: one with the Secure
 Boot stick ([issue #2](../../issues/2)), the other with a key of its owner's
 ([issue #1](../../issues/1), [see below](#with-secure-boot-on)). Other Intel and AMD boards, Linux,
-and RTX 30 or newer cards have only been tried in simulation, so a report from such a PC helps the most.
+RTX 30 or newer cards, and PCs with two or more cards have only been tried in simulation, so a report
+from such a PC helps the most.
 
 ## Before you start
 
 You need:
 
 - an RTX 20 or GTX 16 card, or an RTX 30, 40 or 50 card on a board without a Resizable BAR setting,
-  in the slot that is wired to the processor (the top one);
+  in the slot that is wired to the processor (the top one). With two or more such cards, each in a
+  slot of its own that is wired to the processor, every one gets its window (up to four); a card
+  that cannot have one is left alone, and the screen says why;
 - Windows or Linux that starts through UEFI (Windows: `msinfo32` says *BIOS Mode: UEFI*; Linux: the
   folder `/sys/firmware/efi` exists). *BIOS Mode: Legacy* works too on most boards: see
   [Windows installed the old way](#windows-installed-the-old-way);
@@ -318,6 +321,7 @@ Windows' Explorer, and neither does the report on it.
 | *the card does not have the size register* | This card cannot do it this way. Please send the report |
 | *the card itself offers no window bigger than 256 MB* | This card's own firmware has no Resizable BAR. The program never changes the card, so it cannot help here |
 | *Resizable BAR is on already* | Nothing to do: the BIOS gave the card its window |
+| *Card: ...: left alone, ...* | With more than one card: that card keeps its small window, the others get theirs. What follows *left alone* says why, as in the lines above |
 | The card shows *Code 12* or *Code 43* in Device Manager, or `nvidia-smi` finds no card on Linux | Restart without the stick, and please send the report |
 
 After a try that ended badly it waits for a key the next time, so a forgotten stick does no harm.
@@ -337,7 +341,9 @@ their partitions. No serial numbers and none of your files. Nothing is ever sent
    Resizable BAR capability offers the bigger sizes. RTX 30 and newer offer them already. Either
    way it takes the first size that holds all of the card's memory.
 4. Moves the card's windows there and makes the slot's window wide enough for them, puts a mark into
-   the card's memory and reads it back at the new address. Only if that is right does it start the
+   the card's memory and reads it back at the new address. With more than one card it does this for
+   each, one after the other, each window in a place of its own; if any card fails, all of them are
+   put back. Only if every mark is right does it start the
    system's own start program (Windows Boot Manager, or Linux's shim, GRUB or systemd-boot), just as
    the firmware would. It tells the firmware's screen where the card's memory is now, also when the
    start program changes the screen's mode (GRUB may), so that Windows and Linux draw their start
@@ -348,7 +354,8 @@ No flash chip, no BIOS setting, no firmware variable and no file of Windows or L
 only file it writes is its report on the stick.
 
 [`src/tests.rs`](src/tests.rs) runs the whole program on a simulated PC: 51 kinds of card on 6 kinds
-of board, Windows and Linux on one disk or two, Linux live sticks, a start program that changes the
+of board, PCs with two cards (also a Turing card beside a newer one), Windows and Linux on one disk or
+two, Linux live sticks, a start program that changes the
 screen's mode, a start through shim, the firmware's own list of systems, and every failure we could
 think of. That proves its logic, not your hardware.
 
