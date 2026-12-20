@@ -1,0 +1,28 @@
+[package]
+name = "scorpions-rebar-setup"
+version = "1.2.0"
+edition = "2024"
+license-file = "../LICENSE.md"
+description = "Puts Scorpion's Rebar on a USB stick or an empty partition, from Windows"
+repository = "https://github.com/Wallsy19/scorpions-rebar"
+publish = false
+build = "build.rs"
+
+# A project of its own beside the program: that one runs before Windows, this one in it.
+[workspace]
+
+[lib]
+name = "setup"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scorpions-rebar-setup"
+path = "src/main.rs"
+test = false
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

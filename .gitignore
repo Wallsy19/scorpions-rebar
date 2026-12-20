@@ -1,4 +1,5 @@
 /target
+/setup/target
 /dist
 # Signing keys never belong here: only the public secure-boot/scorpions-rebar.cer does.
 *.key

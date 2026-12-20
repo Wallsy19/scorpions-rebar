@@ -71,7 +71,7 @@ You need:
   [Windows installed the old way](#windows-installed-the-old-way);
 - in the BIOS setup: **Above 4G Decoding on**. Secure Boot **off** with the plain stick, or **on**
   with the [Secure Boot stick](#with-secure-boot-on);
-- a USB stick formatted as FAT32.
+- a USB stick. The [setup](#the-easy-way-the-setup) prepares it for you; by hand, format it as FAT32.
 
 Know this first:
 
@@ -90,10 +90,39 @@ Know this first:
   driver has started.
 - **Not tried yet:** sleep and hibernation with the window open. Shut down or restart instead.
 
+## The easy way: the setup
+
+`Scorpions-Rebar-<version>-Setup.exe` from [Releases](../../releases) makes the stick for you, on
+Windows 10 and 11. Nothing to format, unpack or type:
+
+1. Plug in a USB stick and start the setup. Windows asks whether it may make changes: it needs that
+   to set up a drive. It may first say *Windows protected your PC*, because the setup has no paid
+   certificate: *More info*, then *Run anyway*.
+2. It looks at your PC and picks the right version: with Secure Boot on, or off. If Windows was
+   installed [the old way](#windows-installed-the-old-way), it adds Windows' start files as well.
+3. Pick where it should go and press **Make it**. It then says what to do next on your PC.
+
+| You can pick | What happens to it |
+|---|---|
+| A USB stick | **Everything on it is erased.** It shows the stick's name, its size and what is on it, and asks once more |
+| A partition that is empty | Used as it is, or formatted as FAT32 first |
+| *Make a new partition* | 512 MB from unused space, or from a drive's free space: that drive keeps its files |
+| A stick or partition this program is on already | Only the program's files are replaced |
+
+It never offers a partition with files on it, the one Windows runs from, or a USB hard drive. Not
+every BIOS can start from a partition, so a stick is the surest way. Before a new partition is made,
+have a copy of the files you cannot lose, as before any change to a drive.
+
+The setup is new: tried on virtual drives, not on many real sticks yet. Please
+[tell us](../../issues/new/choose) if it does not work on yours.
+
+Then go on with step 2 of [Use it](#use-it).
+
 ## Use it
 
-1. Download `Scorpions-Rebar-<version>.zip` from [Releases](../../releases) and unpack it onto the
-   empty USB stick, so that the stick holds `EFI\BOOT\BOOTX64.EFI`. (Secure Boot on? Take the
+1. Made the stick with [the setup](#the-easy-way-the-setup)? Go on with step 2. By hand: download
+   `Scorpions-Rebar-<version>.zip` from [Releases](../../releases) and unpack it onto
+   an empty USB stick, so that the stick holds `EFI\BOOT\BOOTX64.EFI`. (Secure Boot on? Take the
    `-Secure-Boot` zip instead: see [With Secure Boot on](#with-secure-boot-on).)
 2. Restart, and open the one-time boot menu (F12 on Gigabyte, F8 on ASUS, F11 on MSI and ASRock;
    laptops differ). Pick the stick's `UEFI:` entry.
@@ -123,6 +152,8 @@ boards from about 2012 on can still start it the new way, through UEFI: their BI
 *CSM* setting, or a choice of *UEFI and Legacy*. Windows only needs its new-way start files, and
 those can go on the stick. Our own test PC starts like this, from a small FAT32 partition on its
 drive instead of a stick.
+
+[The setup](#the-easy-way-the-setup) does steps 1 to 3 for you. By hand:
 
 1. Plug in the stick (FAT32) and note its drive letter: `E:` here.
 2. Open *Command Prompt* as administrator and type:
@@ -274,6 +305,19 @@ The Secure Boot stick is made by [`secure-boot\make-stick.ps1`](secure-boot/make
 fetches Fedora's shim and checks it, signs the program with the project's key (only the maintainer
 has the private half; [`scorpions-rebar.cer`](secure-boot/scorpions-rebar.cer) is the public one),
 and puts it all into `dist\stick-secure-boot`.
+
+The setup is a project of its own in [`setup`](setup). It packs both sticks from `dist\stick` and
+`dist\stick-secure-boot`, so those have to be there first:
+
+```powershell
+cd setup
+cargo test
+cargo build --release
+```
+
+The result is `setup\target\release\scorpions-rebar-setup.exe`. `cargo test` tries its rules on
+made-up drives. [`setup/examples/virtual_disk.rs`](setup/examples/virtual_disk.rs) does the real work
+on a virtual disk, as administrator. Its icon is made by [`logo/icon.py`](logo/icon.py).
 
 ## Credits
 

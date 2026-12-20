@@ -1,3 +1,7 @@
 # Programs for others hold no paths of the PC they were built on.
 [target.x86_64-unknown-uefi]
 rustflags = ["-Clink-arg=/debug:none"]
+
+# The setup needs nothing installed beside it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-Ctarget-feature=+crt-static"]
