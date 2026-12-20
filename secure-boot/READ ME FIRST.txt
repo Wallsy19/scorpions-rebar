@@ -34,8 +34,9 @@ approved: the first time, you approve this program's key, once.
 
 It is on for every game until you restart. Restart without the stick and
 the PC is as before. The approved key stays in shim's own list on this
-PC: it lets shim start programs signed with this project's key, and
-nothing else. The BIOS's own Secure Boot keys are not touched.
+PC: shim starts programs signed with it (and some Linux systems also
+accept drivers signed with it). The BIOS's own Secure Boot keys are not
+touched.
 
 If it does not work: restart without the stick, and open an issue on the
 page with scorpions-rebar.txt from the stick.

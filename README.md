@@ -132,10 +132,15 @@ the first time you approve this project's key, once.
 
 Know this too:
 
-- The key stays in shim's own list on that PC (*MokList*). It lets shim start programs signed with
-  this project's key, and nothing else; the BIOS's own Secure Boot keys are not touched. To take it
-  out again: in Linux, `sudo mokutil --delete scorpions-rebar.cer`, then restart and confirm in the
-  same blue screen.
+- **Linux with Secure Boot on** goes the same way: the program starts Linux's own shim, which
+  Microsoft signed too, and that starts GRUB and Linux as always. So it works only with Linux that
+  starts through shim: Ubuntu, Fedora, Debian, openSUSE, Linux Mint and most others. Not with
+  systemd-boot or GRUB alone (Arch, Pop!_OS), unless you signed them with your own key. Not tried
+  yet.
+- The key stays in shim's own list on that PC (*MokList*). shim starts programs signed with it, and
+  on some Linux systems (Ubuntu, for one) the Linux kernel also accepts drivers signed with keys in
+  that list. The BIOS's own Secure Boot keys are not touched. To take it out again: in Linux,
+  `sudo mokutil --delete scorpions-rebar.cer`, then restart and confirm in the same blue screen.
 - **BitLocker or device encryption:** Windows will most likely ask for the recovery key when it
   starts through shim. Have it ready.
 - shim, like every current Linux, may update the PC's list of blocked old Linux start programs
