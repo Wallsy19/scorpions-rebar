@@ -1,0 +1,44 @@
+SCORPION'S REBAR {VERSION}, FOR PCS WITH SECURE BOOT ON
+Resizable BAR for NVIDIA cards, with nothing flashed.
+
+USE AT YOUR OWN RISK. Read the page first: https://github.com/Wallsy19/scorpions-rebar
+NOT TESTED ON A REAL PC YET: that will be done another day. You are
+free to try it before then; please tell us how it went on the page.
+
+This stick starts through shim, the loader Linux uses, which Microsoft
+has signed (Fedora's, unchanged). shim starts only programs you have
+approved: the first time, you approve this program's key, once.
+
+1. Unpack this zip onto an empty USB stick (FAT32), so that the stick
+   holds EFI\BOOT\BOOTX64.EFI.
+2. BIOS setup: Above 4G Decoding ON. Secure Boot can stay ON.
+   BitLocker or device encryption? Windows will most likely ask for the
+   recovery key when it starts through this stick: have it ready first.
+3. Restart, open the boot menu (F12, F8 or F11) and pick the stick (UEFI:).
+
+   The first time only, in shim's blue screens:
+   a. "Verification failed: (0x1A) Security Violation": press ENTER.
+   b. "Press any key to perform MOK management": press a key within
+      10 seconds.
+   c. Pick "Enroll key from disk", then the stick, then
+      scorpions-rebar.cer.
+   d. To check the key, pick "View key 0": under [Fingerprint] it must say
+      d6 a7 e5 2c 84 6c a2 80 67 7f
+      ed 4c 03 9e 1a f9 ba b5 de 8d
+      If it does not, stop: pick "Continue", then "No".
+      If it does: press ENTER, pick "Continue", then "Yes".
+   e. Pick "Reboot". Open the boot menu again and pick the stick.
+
+4. ENTER = Windows with the big window      N = Windows as always
+   R     = only a report, changes nothing
+
+It is on for every game until you restart. Restart without the stick and
+the PC is as before. The approved key stays in shim's own list on this
+PC: it lets shim start programs signed with this project's key, and
+nothing else. The BIOS's own Secure Boot keys are not touched.
+
+If it does not work: restart without the stick, and open an issue on the
+page with scorpions-rebar.txt from the stick.
+
+Copyright (C) 2026 Wallsy. Free for private use. No sharing, no changes,
+no sale: see LICENSE.md. shim is Fedora's: see SHIM LICENCES.txt.

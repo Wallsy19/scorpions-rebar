@@ -1932,6 +1932,60 @@ fn a_fallback_program_counts_as_linux_only_with_linux_beside_it() {
     assert!(after.text.contains("This PC can start: UEFI: Stick, Windows."), "{}", after.text);
 }
 
+// Secure Boot: started through shim.
+
+/// The stick as it is for Secure Boot: shim as its fallback program, shim's key manager beside it,
+/// this program as `grubx64.efi`. shim hands this program its own LoadedImage, with this program's
+/// path in it.
+fn shim_stick(m: &mut M) {
+    m.own_file = "\\EFI\\BOOT\\grubx64.efi".into();
+    for f in [OWN_FILE, "\\EFI\\BOOT\\grubx64.efi", "\\EFI\\BOOT\\mmx64.efi"] {
+        m.parts[m.own].files.insert(f.into(), vec![1]);
+    }
+}
+
+#[test]
+fn started_through_shim_its_own_stick_is_not_taken_for_linux() {
+    let mut m = pc(Board::RyzenLow, mine());
+    shim_stick(&mut m);
+    m.vars.insert("SecureBoot".into(), vec![1]);
+    entries(&mut m, &[
+        (0, load_option(true, "UEFI: USB stick", &[hd_node(0), file_node(OWN_FILE), end_node()], &[])),
+        (1, load_option(true, "Windows Boot Manager", &[hd_node(1), file_node(WINDOWS_FILE), end_node()], &[])),
+    ]);
+    let (_, after, _) = boot(m.clone());
+    clean(&after);
+    assert!(after.text.contains("ENTER  Windows with the big window"), "{}", after.text);
+    assert_eq!((after.started_file.as_deref(), after.big_when_started), (Some(WINDOWS_FILE), true));
+    let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
+    for line in ["Secure Boot: on", "this program: \\EFI\\BOOT\\grubx64.efi", "Boot0000 \"UEFI: USB stick\" \\EFI\\BOOT\\BOOTX64.EFI: this program itself", "systems to start: 1"] {
+        assert!(report.contains(line), "{line}\n{report}");
+    }
+    // A Linux live stick beside it is found; this program's stick still is not.
+    let at = live_stick(&mut m, "", "\\EFI\\BOOT\\grubx64.efi");
+    m.vars.insert("SecureBoot".into(), vec![0]);
+    let (_, after, _) = boot(M { keys: VecDeque::from([(3, '\r'), (3, '2')]), ..m.clone() });
+    clean(&after);
+    assert!(after.text.contains("This PC can start: Windows, Linux."), "{}", after.text);
+    assert_eq!((after.started, after.started_file.as_deref(), after.big_when_started), (Some(at), Some(OWN_FILE), true));
+    assert!(String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).contains("Secure Boot: off"));
+    m.vars.remove("SecureBoot");
+    let (_, after, _) = boot(M { keys: VecDeque::from([(3, 'r')]), ..m });
+    assert!(String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).contains("Secure Boot: not reported"));
+}
+
+#[test]
+fn the_program_says_what_shim_asks_of_it() {
+    let rows: Vec<Vec<&str>> = crate::SBAT_TEXT.lines().map(|l| l.split(',').collect()).collect();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.len() == 6), "{rows:?}");
+    assert_eq!(rows[0][..2], ["sbat", "1"]);
+    assert_eq!(rows[1][..2], ["scorpions-rebar", "1"]);
+    assert_eq!(rows[1][4], env!("CARGO_PKG_VERSION"));
+    assert!(crate::SBAT_TEXT.is_ascii() && crate::SBAT_TEXT.ends_with('\n'));
+    assert_eq!(crate::bytes::<4>("sbat,"), *b"sbat");
+}
+
 #[test]
 fn the_newer_families_are_known_and_others_are_not() {
     use crate::card::{Kind, family};

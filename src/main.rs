@@ -35,6 +35,32 @@ use uefi::*;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// What shim asks of every program it starts with Secure Boot on (SBAT, its "Secure Boot Advanced
+/// Targeting"): the format's line, then this program's own, with its generation. A generation is
+/// raised only if an older version must never start again under shim.
+const SBAT_TEXT: &str = concat!(
+    "sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\n",
+    "scorpions-rebar,1,Scorpion's Rebar,scorpions-rebar,",
+    env!("CARGO_PKG_VERSION"),
+    ",https://github.com/Wallsy19/scorpions-rebar\n",
+);
+
+const fn bytes<const N: usize>(s: &str) -> [u8; N] {
+    let (mut a, b) = ([0; N], s.as_bytes());
+    let mut i = 0;
+    while i < N {
+        a[i] = b[i];
+        i += 1;
+    }
+    a
+}
+
+/// [`SBAT_TEXT`] in the program file's own `.sbat` section, where shim looks for it.
+#[cfg(not(test))]
+#[used]
+#[unsafe(link_section = ".sbat")]
+static SBAT: [u8; SBAT_TEXT.len()] = bytes(SBAT_TEXT);
+
 #[cfg(not(test))]
 #[unsafe(no_mangle)]
 extern "efiapi" fn efi_main(image: Handle, st: *mut SystemTable) -> Status {
@@ -211,6 +237,16 @@ unsafe fn header(st: &SystemTable, out: &mut Out) {
         }
     }
     let _ = writeln!(out, ", revision {:#x}, UEFI {}.{}", st.firmware_revision, st.hdr.revision >> 16, (st.hdr.revision & 0xffff) / 10);
+    // Only read: with it on, this program was started through shim, from the Secure Boot stick.
+    let (mut on, mut size) = (0u8, 1usize);
+    let name = files::wide::<11>("SecureBoot");
+    // SAFETY: the firmware's own variable, read into `on`.
+    let status = unsafe { ((*st.runtime).get_variable)(name.as_ptr(), &GLOBAL_VARIABLE, null_mut(), &mut size, (&raw mut on).cast()) };
+    let _ = writeln!(out, "Secure Boot: {}", match (status, on) {
+        (0, 1) => "on",
+        (0, _) => "off",
+        _ => "not reported",
+    });
 }
 
 /// The card, the place and the size of its window, or why there is none. Only reads.

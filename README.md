@@ -58,16 +58,18 @@ You need:
   in the slot that is wired to the processor (the top one);
 - Windows or Linux that starts through UEFI (Windows: `msinfo32` says *BIOS Mode: UEFI*; Linux: the
   folder `/sys/firmware/efi` exists);
-- in the BIOS setup: **Above 4G Decoding on** and **Secure Boot off** (this program is not signed);
+- in the BIOS setup: **Above 4G Decoding on**, and **Secure Boot off**, or else the
+  [Secure Boot stick](#with-secure-boot-on);
 - a USB stick formatted as FAT32.
 
 Know this first:
 
 - **BitLocker or device encryption:** Windows may ask for your **recovery key** when Secure Boot is
   turned off or the PC starts another way. Have the key, or suspend BitLocker first.
-- **Online games:** some anti-cheat programs want Secure Boot on, and none has been tried with
-  this. Do not use it for them if you are not sure.
-- **Linux:** Secure Boot has to be off here too; shim then starts GRUB as always. A Linux live stick
+- **Online games:** some anti-cheat programs want Secure Boot on. With the Secure Boot stick it stays
+  on, but no anti-cheat program has been tried with this yet. Do not use it for them if you are
+  not sure.
+- **Linux:** with the plain stick Secure Boot has to be off; shim then starts GRUB as always. A Linux live stick
   works as well: plug it in beside this program's stick, and pick Linux from the list. The screen
   may stay dark until Linux's own graphics driver has started.
 - **Not tried yet:** sleep and hibernation with the window open. Shut down or restart instead.
@@ -96,6 +98,42 @@ a *Total* as big as the card's memory or bigger (256 MiB without it). On Linux, 
 is `lspci -vv -d 10de: | grep "Region 1"` in a terminal: it shows the card's window as *size=4G*,
 *size=8G* or more (*size=256M* without it). There, `nvidia-smi` can show the size the card offers
 rather than the one it has.
+
+## With Secure Boot on
+
+For PCs that keep **Secure Boot on** there is a second zip, `Scorpions-Rebar-…-Secure-Boot.zip`. It
+starts through *shim*, the loader Linux uses, which Microsoft has signed: Fedora's, unchanged. shim
+starts only programs whose key you have approved, so the first time you approve this project's key,
+once.
+
+> **Not tested on a real PC yet.** We will test it another day. If you want to try it before then,
+> you are free to: please tell us how it went in an [issue](../../issues), with `scorpions-rebar.txt`
+> from the stick. The stick has been checked file by file (Microsoft's signatures on shim, Fedora's
+> on its key manager, this project's on the program), but it has not yet started on a PC with
+> Secure Boot on. Linux with Secure Boot on has not been tried either.
+
+
+1. Unpack the zip onto an empty USB stick (FAT32), so that the stick holds `EFI\BOOT\BOOTX64.EFI`.
+   Above 4G Decoding still has to be on. Start from the stick as above.
+2. *Verification failed: (0x1A) Security Violation*: press Enter.
+3. *Press any key to perform MOK management*: press a key within 10 seconds.
+4. Pick **Enroll key from disk**, then the stick, then `scorpions-rebar.cer`.
+5. To check the key, pick **View key 0**: under *[Fingerprint]* it must say
+   `d6 a7 e5 2c 84 6c a2 80 67 7f` / `ed 4c 03 9e 1a f9 ba b5 de 8d`. If it does not, stop: pick
+   **Continue**, then **No**. If it does: press Enter, pick **Continue**, then **Yes**.
+6. Pick **Reboot**, and start from the stick again. From now on the program's own screen comes up at
+   once, as above, with Secure Boot on.
+
+Know this too:
+
+- The key stays in shim's own list on that PC (*MokList*). It lets shim start programs signed with
+  this project's key, and nothing else; the BIOS's own Secure Boot keys are not touched. To take it
+  out again: in Linux, `sudo mokutil --delete scorpions-rebar.cer`, then restart and confirm in the
+  same blue screen.
+- **BitLocker or device encryption:** Windows will most likely ask for the recovery key when it
+  starts through shim. Have it ready.
+- shim, like every current Linux, may update the PC's list of blocked old Linux start programs
+  (*SBAT*). Windows is not affected.
 
 ## Which games use it
 
@@ -154,8 +192,8 @@ only file it writes is its report on the stick.
 
 [`src/tests.rs`](src/tests.rs) runs the whole program on a simulated PC: 51 kinds of card on 6 kinds
 of board, Windows and Linux on one disk or two, Linux live sticks, a start program that changes the
-screen's mode, the firmware's own list of systems, and every failure we could think of. That proves
-its logic, not your hardware.
+screen's mode, a start through shim, the firmware's own list of systems, and every failure we could
+think of. That proves its logic, not your hardware.
 
 ## Build
 
@@ -168,9 +206,14 @@ cargo build --release --target x86_64-unknown-uefi
 The result is `target\x86_64-unknown-uefi\release\scorpions-rebar.efi`: copy it to the stick as
 `EFI\BOOT\BOOTX64.EFI`. No other crates are used.
 
+The Secure Boot stick is made by [`secure-boot\make-stick.ps1`](secure-boot/make-stick.ps1): it
+fetches Fedora's shim and checks it, signs the program with the project's key (only the maintainer
+has the private half; [`scorpions-rebar.cer`](secure-boot/scorpions-rebar.cer) is the public one),
+and puts it all into `dist\stick-secure-boot`.
+
 ## Credits
 
-This stands on what others found out. No code of theirs is used.
+This stands on what others found out. No code of theirs is used in the program.
 
 - [geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize) by noon-at-cgn (MIT)
   found that register `0x610` does this without flashing, and uses it on Linux.
@@ -180,6 +223,9 @@ This stands on what others found out. No code of theirs is used.
 - [nouveau](https://nouveau.freedesktop.org/) documents where the cards say how much memory they
   have.
 - The [PCI ID Repository](https://pci-ids.ucw.cz/) lists which device numbers belong to which chip.
+- [shim](https://github.com/rhboot/shim), in [Fedora](https://fedoraproject.org/)'s build that
+  Microsoft signed, starts the Secure Boot stick. It is on that stick unchanged, under its own
+  licence (`SHIM LICENCES.txt` there).
 
 New here, and as far as we know not done before: a loader that does it before **Windows** or
 **Linux** starts, with nothing flashed.

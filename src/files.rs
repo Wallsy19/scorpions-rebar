@@ -34,7 +34,7 @@ const WRITE: u64 = 2;
 const CREATE: u64 = 1 << 63;
 
 /// `s` in UTF-16, ended by 0 (shorter than `N`).
-fn wide<const N: usize>(s: &str) -> [u16; N] {
+pub fn wide<const N: usize>(s: &str) -> [u16; N] {
     let mut w = [0u16; N];
     for (o, c) in w.iter_mut().zip(s.bytes()).take(N - 1) {
         *o = c.into();
@@ -551,11 +551,11 @@ unsafe fn folders(root: *mut File, list: &mut [[u16; 32]; 16]) -> usize {
 
 /// The start programs on `p` that `list` does not hold yet: Windows', then one in each folder of
 /// `\EFI` that holds one of Linux's; where there is none of them and `list` has nothing on `p`, a
-/// fallback program that is Linux's.
+/// fallback program that is Linux's. `own`: this program's path, on its own partition.
 ///
 /// # Safety
 /// `bs` is the firmware's; `p` a partition of it.
-unsafe fn scan(bs: &BootServices, out: &mut Out, p: Handle, own: &Path, list: &mut [System; 9], n: &mut usize) {
+unsafe fn scan(bs: &BootServices, out: &mut Out, p: Handle, own: Option<&Path>, list: &mut [System; 9], n: &mut usize) {
     // SAFETY: as the caller says.
     unsafe {
         let Some(root) = root(bs, p) else { return };
@@ -593,8 +593,10 @@ unsafe fn scan(bs: &BootServices, out: &mut Out, p: Handle, own: &Path, list: &m
         }
         // A stick's or disk's fallback program, where nothing else is: Linux's live sticks start
         // this way. Only Linux's: what else starts from there (Windows' setup, tools) is left alone.
+        // Never on this program's own stick: started through shim for Secure Boot, the stick holds
+        // shim as its fallback program, with this program as `grubx64.efi` beside it.
         let fallback = wide::<96>(FALLBACK);
-        let alone = k == 0 && !same(&fallback, own) && !list[..*n].iter().any(|o| o.partition == p);
+        let alone = k == 0 && own.is_none() && !list[..*n].iter().any(|o| o.partition == p);
         if alone && exists(root, &fallback) {
             if linux_beside(root) {
                 found[0] = System { partition: p, os: Os::Linux, path: fallback, ..System::NONE };
@@ -607,7 +609,7 @@ unsafe fn scan(bs: &BootServices, out: &mut Out, p: Handle, own: &Path, list: &m
         for s in &found[..k] {
             // An entry names it already, or another program of the same folder.
             let taken = list[..*n].iter().any(|o| o.partition == p && same(folder(&o.path), folder(&s.path)));
-            if *n == list.len() || taken || same(&s.path, own) {
+            if *n == list.len() || taken || own.is_some_and(|o| same(&s.path, o)) {
                 continue;
             }
             let _ = writeln!(out, "found: {}", Text(&s.path));
@@ -691,8 +693,7 @@ pub unsafe fn systems(bs: &BootServices, rt: &RuntimeServices, image: Handle, ou
         }
         for pass in [true, false] {
             for p in parts.iter().filter(|p| (Some(p.handle) == own_part) == pass) {
-                let own = if pass { own_path } else { [0; 96] };
-                scan(bs, out, p.handle, &own, list, &mut n);
+                scan(bs, out, p.handle, pass.then_some(&own_path), list, &mut n);
             }
         }
         // A disk's fallback program is left out where its partition has a system of its own listed:
