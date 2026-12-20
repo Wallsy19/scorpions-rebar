@@ -113,8 +113,8 @@ It never offers a partition with files on it, the one Windows runs from, or a US
 every BIOS can start from a partition, so a stick is the surest way. Before a new partition is made,
 have a copy of the files you cannot lose, as before any change to a drive.
 
-The setup is new: tried on virtual drives, not on many real sticks yet. Please
-[tell us](../../issues/new/choose) if it does not work on yours.
+> **The setup is new:** it has only been tried on virtual drives so far, not on a real stick yet.
+> Please [tell us](../../issues/new/choose) how it went on yours, also if it worked.
 
 Then go on with step 2 of [Use it](#use-it).
 
