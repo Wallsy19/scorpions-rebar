@@ -10,8 +10,8 @@ change to the card. A small program on a USB stick opens the window, then starts
 - **Careful.** It only touches a card whose registers it knows, checks that the card really answers
   before it starts Windows or Linux, and puts everything back if anything is off.
 - **Secure Boot off or on.** The plain stick needs Secure Boot off; a second stick starts through
-  Linux's Microsoft-signed *shim* and keeps it on
-  ([new, not tested on a real PC yet](#with-secure-boot-on)).
+  Linux's Microsoft-signed *shim* and keeps it on ([see below](#with-secure-boot-on)): it works on
+  our own test PC.
 
 Download it from [Releases](../../releases).
 
@@ -48,15 +48,17 @@ changes nothing, and [tell us how it went](../../issues/new/choose).
 | Windows 11 | ✅ Works: on our RTX 2060 6 GB the window is 8192 MB (256 without it), 8160 MB of it open to programs |
 | Windows 10 | ✅ Works, with the same numbers |
 | Linux that starts through UEFI (shim, GRUB or systemd-boot), installed or from a live stick | 🟡 Started the same way, with the window already open; not tried yet. On RTX 20 and GTX 16 cards, the register this program uses works under Linux ([GTX 1650](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5), [Quadro RTX 4000](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/7)) |
-| Windows or Linux with Secure Boot on, through the [Secure Boot stick](#with-secure-boot-on) | 🟡 New: checked file by file, not started on a real PC yet |
-| Windows installed the old way ("Legacy", MBR disk), on a board that also has UEFI | ✅ Started the new way, after one Windows command: see [Windows installed the old way](#windows-installed-the-old-way). Our own test PC starts like this |
+| Windows with Secure Boot on, through the [Secure Boot stick](#with-secure-boot-on) | ✅ Works on our own test PC: Secure Boot on, the window 8192 MB |
+| Linux with Secure Boot on, through the Secure Boot stick | 🟡 Started the same way; not tried yet |
+| Windows installed the old way ("Legacy", MBR disk), on a board that also has UEFI | ✅ Started the new way, after one Windows command, without installing Windows again: see [Windows installed the old way](#windows-installed-the-old-way). Our own test PC starts like this, also with Secure Boot on |
 | A board without UEFI (roughly before 2011), or Linux installed the old way | ❌ Not possible: the program needs UEFI, and so does the system it starts |
 
-Our test PC: Ryzen 5 5600X, Gigabyte B450M DS3H, NVIDIA driver 610.47, with CSM on in the BIOS
-setup. One Intel board works as well, also with Secure Boot on ([issue #1](../../issues/1); its
-owner signed the program with their own key, [see below](#with-secure-boot-on)). Other Intel and AMD
-boards, Linux, the Secure Boot stick, and RTX 30 or newer cards have only been tried in simulation,
-so a report from such a PC helps the most.
+Our test PC: Ryzen 5 5600X, Gigabyte B450M DS3H, NVIDIA driver 610.47, Windows installed the old
+way. It works with CSM on and Secure Boot off (the plain stick), and with CSM off and Secure Boot on
+(the Secure Boot stick). One Intel board works as well, also with Secure Boot on
+([issue #1](../../issues/1); its owner signed the program with their own key,
+[see below](#with-secure-boot-on)). Other Intel and AMD boards, Linux, and RTX 30 or newer cards
+have only been tried in simulation, so a report from such a PC helps the most.
 
 ## Before you start
 
@@ -135,8 +137,14 @@ drive instead of a stick.
 
 With BitLocker on, Windows will most likely ask for the recovery key the first time it starts this
 way. If you move or resize Windows' partition later, run the command again. Without the stick the
-PC starts the old way, as before. This is for the plain stick; it has not been tried with the
-Secure Boot stick.
+PC starts the old way, as before.
+
+**With Secure Boot on:** the same works with the [Secure Boot stick](#with-secure-boot-on), and
+Windows still does not have to be installed again. Run the command, unpack the Secure Boot zip
+instead, then in the BIOS setup turn *CSM* off and *Secure Boot* on. If the Secure Boot page then
+says *Not Active* or *Setup*, its keys are missing: pick *Restore Factory Keys* (or *Install default
+keys*). With CSM off the PC can no longer start Windows the old way, only through the stick: to go
+back, turn Secure Boot off and CSM on again. Our own test PC starts like this.
 
 ## With Secure Boot on
 
@@ -145,11 +153,10 @@ For PCs that keep **Secure Boot on** there is a second zip,
 Microsoft has signed: Fedora's, unchanged. shim starts only programs whose key you have approved, so
 the first time you approve this project's key, once.
 
-> **Not tested on a real PC yet.** We will test it another day. If you want to try it before then,
-> you are free to: please tell us how it went in an [issue](../../issues), with `scorpions-rebar.txt`
-> from the stick. The stick has been checked file by file (Microsoft's signatures on shim, Fedora's
-> on its key manager, this project's on the program), but it has not yet started on a PC with
-> Secure Boot on. Linux with Secure Boot on has not been tried either.
+> **Works on our own test PC** (Gigabyte B450M DS3H, RTX 2060 6 GB, Windows installed the old way):
+> with Secure Boot on, the window was 8192 MB in Windows. Other PCs and Linux with Secure Boot on
+> have not been tried yet: please tell us how it went in an [issue](../../issues), with
+> `scorpions-rebar.txt` from the stick.
 
 1. Unpack the zip onto an empty USB stick (FAT32), so that the stick holds `EFI\BOOT\BOOTX64.EFI`.
    Above 4G Decoding still has to be on. Start from the stick as above.
@@ -255,6 +262,10 @@ cargo build --release --target x86_64-unknown-uefi
 
 The result is `target\x86_64-unknown-uefi\release\scorpions-rebar.efi`: copy it to the stick as
 `EFI\BOOT\BOOTX64.EFI`. No other crates are used.
+
+The scorpion on its screen is [`logo/scorpion.webp`](logo/scorpion.webp), packed into
+`src\logo.bin` by [`logo/pack.py`](logo/pack.py): 1440 x 1440 pixels in 64 colours, run-length
+coded. Only a new logo needs that script, and Pillow for it; the build does not.
 
 The Secure Boot stick is made by [`secure-boot\make-stick.ps1`](secure-boot/make-stick.ps1): it
 fetches Fedora's shim and checks it, signs the program with the project's key (only the maintainer

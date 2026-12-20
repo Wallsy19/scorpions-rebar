@@ -32,36 +32,162 @@ impl Write for Out {
     }
 }
 
-/// The firmware's console.
-pub struct Screen(pub *mut TextOutput);
+/// Colours of the text, on black.
+pub const PLAIN: usize = 0x07;
+pub const WHITE: usize = 0x0f;
+pub const RED: usize = 0x04;
+pub const LIGHT_RED: usize = 0x0c;
+pub const YELLOW: usize = 0x0e;
+pub const GREEN: usize = 0x0a;
+
+/// The text's width where the screen's size is not known.
+pub const TEXT: usize = 100;
+
+/// The firmware's console. Lines start at [`Screen::margin`] and are broken between words before
+/// [`Screen::width`] columns past it.
+pub struct Screen {
+    out: *mut TextOutput,
+    /// The column the next character goes to, past the margin.
+    col: usize,
+    pub margin: usize,
+    pub width: usize,
+    /// The word being written, shown once it is whole, on this line or the next.
+    word: [u16; 64],
+    n: usize,
+}
 
 impl Screen {
-    fn send(&self, chunk: &mut [u16; 128], n: &mut usize) {
-        chunk[*n] = 0;
-        // SAFETY: the firmware's console, a string ended by 0.
-        unsafe { ((*self.0).output_string)(self.0, chunk.as_ptr()) };
-        *n = 0;
+    pub fn new(out: *mut TextOutput) -> Screen {
+        Screen { out, col: 0, margin: 0, width: TEXT, word: [0; 64], n: 0 }
+    }
+
+    /// An empty screen in plain colours, without the blinking cursor. Its columns and rows, if the
+    /// firmware says, and if it can put text anywhere on it.
+    pub fn start(&mut self) -> Option<(usize, usize)> {
+        let o = self.out;
+        // SAFETY: the firmware's console.
+        unsafe {
+            ((*o).set_attribute)(o, PLAIN);
+            ((*o).clear_screen)(o);
+            ((*o).enable_cursor)(o, 0);
+            let (mut cols, mut rows) = (0, 0);
+            let mode = (*o).mode;
+            let known = !mode.is_null()
+                && ((*o).query_mode)(o, (*mode).mode as usize, &mut cols, &mut rows) == 0
+                && cols > 1
+                && rows > 1
+                && ((*o).set_cursor_position)(o, 0, 0) == 0;
+            self.col = 0;
+            known.then(|| {
+                self.width = TEXT.min(cols - 1);
+                (cols, rows)
+            })
+        }
+    }
+
+    /// What is written next starts at `col` and `row`, and so do the lines after it, from `margin`.
+    pub fn at(&mut self, col: usize, row: usize, margin: usize) {
+        self.flush();
+        // SAFETY: the firmware's console.
+        unsafe { ((*self.out).set_cursor_position)(self.out, col, row) };
+        (self.col, self.margin) = (0, margin);
+    }
+
+    /// The next line, at the margin.
+    fn next_line(&mut self) {
+        self.send(&[13, 10]);
+        self.back_to_margin();
+    }
+
+    /// The margin of the line the cursor is on.
+    fn back_to_margin(&mut self) {
+        self.col = 0;
+        let o = self.out;
+        // SAFETY: the firmware's console.
+        unsafe {
+            if self.margin > 0 && !(*o).mode.is_null() {
+                ((*o).set_cursor_position)(o, self.margin, (*(*o).mode).cursor_row as usize);
+            } else if self.margin == 0 {
+                self.send(&[13]);
+            }
+        }
+    }
+
+    /// What is written next comes in `colour`.
+    pub fn paint(&mut self, colour: usize) {
+        self.flush();
+        // SAFETY: the firmware's console.
+        unsafe { ((*self.out).set_attribute)(self.out, colour) };
+    }
+
+    /// A line across the text, and the next line.
+    pub fn rule(&mut self, len: usize) {
+        self.flush();
+        let mut line = [0x2500u16; 64];
+        let len = len.min(self.width).min(line.len() - 3);
+        line[len] = 0;
+        // SAFETY: the firmware's console, strings ended by 0.
+        unsafe {
+            if ((*self.out).test_string)(self.out, line.as_ptr()) != 0 {
+                line[..len].fill(u16::from(b'-'));
+            }
+            ((*self.out).output_string)(self.out, line.as_ptr());
+        }
+        self.next_line();
+    }
+
+    /// Shows the word written last.
+    pub fn flush(&mut self) {
+        if self.n == 0 {
+            return;
+        }
+        if self.col > 0 && self.col + self.n > self.width {
+            self.next_line();
+        }
+        let (word, n) = (self.word, self.n);
+        self.send(&word[..n]);
+        self.col += n;
+        self.n = 0;
+    }
+
+    fn send(&self, s: &[u16]) {
+        let mut chunk = [0u16; 128];
+        for part in s.chunks(chunk.len() - 1) {
+            chunk[..part.len()].copy_from_slice(part);
+            chunk[part.len()] = 0;
+            // SAFETY: the firmware's console, a string ended by 0.
+            unsafe { ((*self.out).output_string)(self.out, chunk.as_ptr()) };
+        }
     }
 }
 
 impl Write for Screen {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let mut chunk = [0u16; 128];
-        let mut n = 0;
         for c in s.chars() {
-            let c = if (c as u32) < 0x80 { c as u16 } else { u16::from(b'?') };
-            if n + 2 >= chunk.len() {
-                self.send(&mut chunk, &mut n);
+            match c {
+                '\n' => {
+                    self.flush();
+                    self.next_line();
+                }
+                '\r' => {
+                    self.flush();
+                    self.back_to_margin();
+                }
+                ' ' => {
+                    self.flush();
+                    if self.col < self.width {
+                        self.send(&[32]);
+                        self.col += 1;
+                    }
+                }
+                _ => {
+                    if self.n == self.word.len() {
+                        self.flush();
+                    }
+                    self.word[self.n] = if (c as u32) < 0x80 { c as u16 } else { u16::from(b'?') };
+                    self.n += 1;
+                }
             }
-            if c == u16::from(b'\n') {
-                chunk[n] = u16::from(b'\r');
-                n += 1;
-            }
-            chunk[n] = c;
-            n += 1;
-        }
-        if n > 0 {
-            self.send(&mut chunk, &mut n);
         }
         Ok(())
     }

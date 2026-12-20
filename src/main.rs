@@ -9,7 +9,8 @@
 //!
 //! uefi.rs: the firmware's interface; pc.rs: the PC as the firmware shows it; card.rs: the card and
 //! its registers; place.rs: where the window can go; launch.rs: the only part that changes
-//! anything; files.rs: the report and the systems' start programs; tests.rs: a simulated PC.
+//! anything; files.rs: the report and the systems' start programs; report.rs: the report's text and
+//! the screen's; logo.rs: the scorpion and where things go on the screen; tests.rs: a simulated PC.
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
 #![cfg_attr(test, allow(dead_code))]
@@ -18,6 +19,7 @@ mod card;
 mod cpu;
 mod files;
 mod launch;
+mod logo;
 mod pc;
 mod place;
 mod report;
@@ -30,7 +32,7 @@ use core::fmt::Write;
 use core::ptr::{null, null_mut};
 use files::{FAILED, REPORT, System};
 use launch::Ended;
-use report::{Both, Out, Screen, Size, mb};
+use report::{Both, GREEN, LIGHT_RED, Out, PLAIN, RED, Screen, Size, WHITE, YELLOW, mb};
 use uefi::*;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -93,9 +95,13 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         let bs = &*st.boot;
         // The firmware restarts a boot option that runs 5 minutes; this one may wait for a key.
         (bs.set_watchdog_timer)(0, 0, 0, null());
-        let mut screen = Screen(st.con_out);
+        let mut screen = Screen::new(st.con_out);
+        let layout = screen.start().map(|(cols, rows)| logo::layout(logo::pixels(st), cols, rows));
+        if let Some(at) = layout.and_then(|l| l.logo) {
+            logo::draw(st, at);
+        }
+        title(&mut screen, layout);
         let own = files::own_partition(bs, image);
-        let _ = writeln!(screen, "\nScorpion's Rebar {VERSION}\n");
 
         // The report from the start: the systems found go into it first.
         let mut buf: *mut c_void = null_mut();
@@ -111,15 +117,16 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         // cannot go round in circles.
         let failed = own.is_some_and(|p| files::there(bs, p, FAILED));
         if failed {
+            screen.paint(YELLOW);
             let _ = writeln!(screen, "The last start with the big window did not work (the report is in {REPORT}).\n");
+            screen.paint(PLAIN);
         }
         menu(&mut screen, list);
         let choice = if failed {
             let _ = writeln!(screen, "Press one of these keys.");
-            ask(st, None)
+            ask(st, &mut screen, None)
         } else {
-            let _ = writeln!(screen, "Without a key, the big window in 10 seconds.");
-            ask(st, Some(10))
+            ask(st, &mut screen, Some(10))
         };
         if let Some(p) = own.filter(|_| failed) {
             let _ = files::save(bs, p, FAILED, None);
@@ -128,7 +135,9 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
             return plain(image, st, &mut screen, list, "");
         }
         if !room {
+            screen.paint(LIGHT_RED);
             let _ = writeln!(screen, "No memory for the report.");
+            screen.paint(PLAIN);
             return plain(image, st, &mut screen, list, "");
         }
 
@@ -143,6 +152,7 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         let _ = writeln!(Both(&mut out, &mut screen));
         match &plan {
             Ok((card, at, give)) => {
+                screen.paint(GREEN);
                 let _ = writeln!(
                     Both(&mut out, &mut screen),
                     "Card: {}, {} MB of memory. A window of {} fits at {at:#x}.",
@@ -152,9 +162,11 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
                 );
             }
             Err(why) => {
+                screen.paint(LIGHT_RED);
                 let _ = writeln!(Both(&mut out, &mut screen), "No big window on this PC: {why}.");
             }
         }
+        screen.paint(PLAIN);
         keep(&out);
         if choice == Choice::Report {
             let _ = writeln!(screen, "\nNothing was changed. The report is {REPORT} on this stick or partition.");
@@ -171,11 +183,15 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         let program = match files::load(bs, image, &target) {
             Ok(h) => h,
             Err(why) => {
+                screen.paint(LIGHT_RED);
                 let _ = writeln!(screen, "{} was not started: {why}. Nothing was changed.", target.title());
+                screen.paint(PLAIN);
                 return restart(st, &mut screen);
             }
         };
+        screen.paint(GREEN);
         let _ = writeln!(screen, "Starting {} with the window. The screen can stay dark for a minute or two.", target.title());
+        screen.paint(PLAIN);
         let _ = writeln!(screen, "If nothing comes after 5 minutes: hold the power button, then start normally.");
         let mut start = || (bs.start_image)(program, null_mut(), null_mut());
         let ended = launch::launch(bs, &mut out, &card, (at, give), target.os, &mut keep, &mut start);
@@ -184,14 +200,17 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         if let Some(p) = own {
             let _ = files::save(bs, p, FAILED, Some(&out));
         }
+        screen.paint(LIGHT_RED);
         match ended {
             Ended::Untouched(why) | Ended::Back(why) => {
                 let _ = writeln!(screen, "\nIt did not work: {why}. Everything was put back.");
+                screen.paint(PLAIN);
                 restart(st, &mut screen)
             }
             Ended::NotBack(why) => {
                 // The screen may show nothing any more: it restarts by itself.
                 let _ = writeln!(screen, "\nIt did not work: {why}. The PC restarts, which puts everything back.");
+                screen.paint(PLAIN);
                 (bs.stall)(5_000_000);
                 reset(st)
             }
@@ -199,14 +218,53 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
     }
 }
 
+/// The project's page under the logo, then, in the middle, the name and what it does.
+fn title(screen: &mut Screen, layout: Option<logo::Layout>) {
+    if let Some(l) = layout {
+        screen.at(l.link.0, l.link.1, 0);
+    }
+    let _ = writeln!(screen, "{}", logo::LINK);
+    match layout {
+        Some(l) => {
+            screen.at(l.text.0, l.text.1, l.text.0);
+            screen.width = l.text.2;
+        }
+        None => {
+            let _ = writeln!(screen);
+        }
+    }
+    screen.paint(LIGHT_RED);
+    let _ = write!(screen, "SCORPION'S REBAR ");
+    screen.paint(WHITE);
+    let _ = writeln!(screen, "{VERSION}");
+    screen.paint(PLAIN);
+    let _ = writeln!(screen, "Resizable BAR, with nothing flashed");
+    screen.paint(RED);
+    screen.rule(35);
+    screen.paint(PLAIN);
+    let _ = writeln!(screen);
+}
+
+/// A key in yellow, then what it does.
+fn key_line(screen: &mut Screen, key: impl core::fmt::Display, what: core::fmt::Arguments<'_>) {
+    let _ = write!(screen, "  ");
+    screen.paint(YELLOW);
+    let _ = write!(screen, "{key}");
+    screen.paint(WHITE);
+    let _ = writeln!(screen, "{what}");
+    screen.paint(PLAIN);
+}
+
 /// The keys, and what they start.
 fn menu(screen: &mut Screen, list: &[System]) {
     if let [one] = list {
-        let _ = writeln!(screen, "  ENTER  {} with the big window (Resizable BAR)", one.title());
-        let _ = writeln!(screen, "  N      {} as always", one.title());
+        key_line(screen, "ENTER", format_args!("  {} with the big window", one.title()));
+        key_line(screen, "N", format_args!("      {} as always", one.title()));
     } else {
         if list.is_empty() {
+            screen.paint(YELLOW);
             let _ = writeln!(screen, "No Windows or Linux that starts through UEFI was found on this PC.\n");
+            screen.paint(PLAIN);
         } else {
             let _ = write!(screen, "This PC can start");
             for (i, s) in list.iter().enumerate() {
@@ -214,10 +272,11 @@ fn menu(screen: &mut Screen, list: &[System]) {
             }
             let _ = writeln!(screen, ". You choose which one after this.\n");
         }
-        let _ = writeln!(screen, "  ENTER  start with the big window (Resizable BAR)");
-        let _ = writeln!(screen, "  N      start as always");
+        key_line(screen, "ENTER", format_args!("  start with the big window"));
+        key_line(screen, "N", format_args!("      start as always"));
     }
-    let _ = writeln!(screen, "  R      only a report about this PC; nothing is changed\n");
+    key_line(screen, "R", format_args!("      only a report; nothing is changed"));
+    let _ = writeln!(screen);
 }
 
 /// # Safety
@@ -278,22 +337,30 @@ unsafe fn plain(image: Handle, st: &SystemTable, screen: &mut Screen, list: &[Sy
     // SAFETY: as the caller says.
     unsafe {
         let Some(target) = pick(st, screen, list) else {
-            let _ = writeln!(screen, "{before}No Windows or Linux that starts through UEFI was found on this PC. Windows installed the");
-            let _ = writeln!(screen, "old way (Legacy) can be started from here too: see \"Windows installed the old way\" at");
-            let _ = writeln!(screen, "github.com/Wallsy19/scorpions-rebar");
+            screen.paint(YELLOW);
+            let _ = writeln!(
+                screen,
+                "{before}No Windows or Linux that starts through UEFI was found on this PC. Windows installed the old way (Legacy) can be started from here too: see \"Windows installed the old way\" at github.com/Wallsy19/scorpions-rebar"
+            );
+            screen.paint(PLAIN);
             return restart(st, screen);
         };
         let bs = &*st.boot;
+        screen.paint(WHITE);
         let _ = writeln!(screen, "{before}Starting {} as always.", target.title());
+        screen.paint(PLAIN);
         match files::load(bs, image, &target) {
             Ok(h) => {
                 let status = (bs.start_image)(h, null_mut(), null_mut());
+                screen.paint(LIGHT_RED);
                 let _ = writeln!(screen, "{} did not start: status {status:#x}.", target.title());
             }
             Err(why) => {
+                screen.paint(LIGHT_RED);
                 let _ = writeln!(screen, "{} was not started: {why}.", target.title());
             }
         }
+        screen.paint(PLAIN);
         restart(st, screen)
     }
 }
@@ -308,10 +375,11 @@ unsafe fn pick(st: &SystemTable, screen: &mut Screen, list: &[System]) -> Option
     }
     let _ = writeln!(screen, "\nWhich one?");
     for (i, s) in list.iter().enumerate() {
-        let _ = writeln!(screen, "  {}  {}, {}{}", i + 1, s.title(), s.place(), if i == 0 { "  (in 15 seconds)" } else { "" });
+        key_line(screen, i + 1, format_args!("  {}, {}", s.title(), s.place()));
     }
     // SAFETY: as the caller says.
-    let key = unsafe { key(st, Some(15), |c| (b'1'..b'1' + list.len() as u8).contains(&c)) };
+    let key = unsafe { key(st, Some(15), |c| (b'1'..b'1' + list.len() as u8).contains(&c), |left| countdown(screen, "number 1", left)) };
+    let _ = writeln!(screen);
     Some(list[key.map_or(0, |c| usize::from(c - b'1'))])
 }
 
@@ -319,21 +387,35 @@ unsafe fn pick(st: &SystemTable, screen: &mut Screen, list: &[System]) -> Option
 ///
 /// # Safety
 /// `st` is the firmware's system table.
-unsafe fn ask(st: &SystemTable, seconds: Option<u32>) -> Choice {
+unsafe fn ask(st: &SystemTable, screen: &mut Screen, seconds: Option<u32>) -> Choice {
     // SAFETY: as the caller says.
-    match unsafe { key(st, seconds, |c| matches!(c, b'\r' | b'N' | b'R')) } {
+    let key = unsafe { key(st, seconds, |c| matches!(c, b'\r' | b'N' | b'R'), |left| countdown(screen, "the big window", left)) };
+    if seconds.is_some() {
+        let _ = writeln!(screen);
+    }
+    match key {
         Some(b'N') => Choice::Normal,
         Some(b'R') => Choice::Report,
         _ => Choice::Big,
     }
 }
 
+/// What comes without a key, and in how many seconds, over the line's last count.
+fn countdown(screen: &mut Screen, what: &str, left: u32) {
+    let _ = write!(screen, "\rWithout a key, {what} in ");
+    screen.paint(YELLOW);
+    let _ = write!(screen, "{left}");
+    screen.paint(PLAIN);
+    let _ = write!(screen, " seconds.  ");
+    screen.flush();
+}
+
 /// The first key that `wanted` takes, in upper case; `None` after `seconds`. Keys pressed before
-/// (the boot menu's own) do not count.
+/// (the boot menu's own) do not count. `tick` hears the seconds left, at the start and after each.
 ///
 /// # Safety
 /// `st` is the firmware's system table.
-unsafe fn key(st: &SystemTable, seconds: Option<u32>, wanted: impl Fn(u8) -> bool) -> Option<u8> {
+unsafe fn key(st: &SystemTable, seconds: Option<u32>, wanted: impl Fn(u8) -> bool, mut tick: impl FnMut(u32)) -> Option<u8> {
     // SAFETY: as the caller says.
     unsafe {
         let (bs, input) = (&*st.boot, st.con_in);
@@ -345,6 +427,9 @@ unsafe fn key(st: &SystemTable, seconds: Option<u32>, wanted: impl Fn(u8) -> boo
             }
         }
         let mut tenths = 0;
+        if let Some(s) = seconds {
+            tick(s);
+        }
         while seconds.is_none_or(|s| tenths < s * 10) {
             let mut key = InputKey { scan_code: 0, unicode_char: 0 };
             if ((*input).read_key_stroke)(input, &mut key) == 0 {
@@ -355,6 +440,12 @@ unsafe fn key(st: &SystemTable, seconds: Option<u32>, wanted: impl Fn(u8) -> boo
             } else {
                 (bs.stall)(100_000);
                 tenths += 1;
+                if let Some(s) = seconds
+                    && tenths % 10 == 0
+                    && tenths < s * 10
+                {
+                    tick(s - tenths / 10);
+                }
             }
         }
     }
@@ -366,10 +457,12 @@ unsafe fn key(st: &SystemTable, seconds: Option<u32>, wanted: impl Fn(u8) -> boo
 /// # Safety
 /// `st` is the firmware's system table.
 unsafe fn restart(st: &SystemTable, screen: &mut Screen) -> Status {
+    screen.paint(WHITE);
     let _ = writeln!(screen, "Press any key to restart the PC.");
+    screen.paint(PLAIN);
     // SAFETY: as the caller says.
     unsafe {
-        key(st, None, |_| true);
+        key(st, None, |_| true, |_| {});
         reset(st)
     }
 }

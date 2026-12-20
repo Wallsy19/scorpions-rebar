@@ -111,6 +111,10 @@ pub mod model {
         pub loaded: Option<(usize, String)>,
         /// Whether the screen's mode change was the firmware's own again when it all ended.
         pub own_mode_change: bool,
+        /// Whether the screen can be drawn on (it takes long in tests).
+        pub logo: bool,
+        /// Lines of pixels drawn on the screen: the logo's.
+        pub drawn: usize,
     }
 
     thread_local! {
@@ -878,6 +882,43 @@ pub mod model {
     pub unsafe extern "efiapi" fn out_reset(_t: *mut TextOutput, _v: u8) -> Status {
         0
     }
+    pub unsafe extern "efiapi" fn text_test(_t: *mut TextOutput, _s: *const u16) -> Status {
+        0
+    }
+    /// Text mode 0: 240 columns and 56 rows, as on a 1920 x 1080 screen.
+    pub unsafe extern "efiapi" fn text_mode(_t: *mut TextOutput, mode: usize, cols: *mut usize, rows: *mut usize) -> Status {
+        if mode != 0 {
+            return UNSUPPORTED;
+        }
+        unsafe { (*cols, *rows) = (240, 56) };
+        0
+    }
+    pub unsafe extern "efiapi" fn colour(_t: *mut TextOutput, _a: usize) -> Status {
+        0
+    }
+    pub unsafe extern "efiapi" fn clear(_t: *mut TextOutput) -> Status {
+        0
+    }
+    pub unsafe extern "efiapi" fn cursor(_t: *mut TextOutput, _on: u8) -> Status {
+        0
+    }
+    pub unsafe extern "efiapi" fn cursor_at(_t: *mut TextOutput, col: usize, row: usize) -> Status {
+        if col >= 240 || row >= 56 {
+            with(|m| m.bad.push(format!("the cursor put outside the screen: {col}, {row}")));
+        }
+        0
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe extern "efiapi" fn screen_draw(_g: *mut Gop, _p: *mut u32, op: u32, _sx: usize, _sy: usize, x: usize, y: usize, w: usize, h: usize, _d: usize) -> Status {
+        calm("drawn");
+        with(|m| {
+            if op != BUFFER_TO_VIDEO || x + w > 1920 || y + h > 1080 {
+                m.bad.push(format!("drawn outside the screen: {x}, {y}, {w} x {h}"));
+            }
+            m.drawn += h;
+        });
+        0
+    }
     pub unsafe extern "efiapi" fn print(_t: *mut TextOutput, s: *const u16) -> Status {
         calm("text printed");
         let mut p = s;
@@ -907,7 +948,7 @@ fn boot(m: M) -> (M, M, u64) {
             frame_send.send(mode as usize).unwrap();
             MODE.set(mode);
             DRIVER_FRAME.set(m.screen_at.unwrap_or(0));
-            SCREEN.set(Box::leak(Box::new(Gop { query_mode: 0, set_mode: Some(screen_set_mode), blt: 0, mode })));
+            SCREEN.set(Box::leak(Box::new(Gop { query_mode: 0, set_mode: Some(screen_set_mode), blt: m.logo.then_some(screen_draw as Blt), mode })));
             IO.with(|l| {
                 *l.borrow_mut() = (0..m.f.len())
                     .map(|i| {
@@ -957,7 +998,18 @@ fn boot(m: M) -> (M, M, u64) {
                 console_in_handle: std::ptr::null_mut(),
                 con_in: Box::leak(Box::new(TextInput { reset: text_reset, read_key_stroke: read_key, wait_for_key: std::ptr::null_mut() })),
                 console_out_handle: std::ptr::null_mut(),
-                con_out: Box::leak(Box::new(TextOutput { reset: out_reset, output_string: print })),
+                con_out: Box::leak(Box::new(TextOutput {
+                    reset: out_reset,
+                    output_string: print,
+                    test_string: text_test,
+                    query_mode: text_mode,
+                    set_mode: 0,
+                    set_attribute: colour,
+                    clear_screen: clear,
+                    set_cursor_position: cursor_at,
+                    enable_cursor: cursor,
+                    mode: Box::leak(Box::new(TextMode { max_mode: 1, mode: 0, attribute: 7, cursor_column: 0, cursor_row: 0, cursor_visible: 1 })),
+                })),
                 std_err_handle: std::ptr::null_mut(),
                 std_err: std::ptr::null_mut(),
                 runtime: run,
@@ -1262,6 +1314,11 @@ fn untouched(before: &M, after: &M, frame: u64) {
     assert_eq!(frame, before.screen_at.unwrap_or(0), "the screen's address differs");
 }
 
+/// The screen's text on one line: the program breaks lines between words, 50 columns wide.
+fn shown(m: &M) -> String {
+    m.text.replace(" \n", " ").replace('\n', " ")
+}
+
 fn clean(m: &M) {
     assert!(m.bad.is_empty(), "{:#?}\n{}", m.bad, m.text);
 }
@@ -1333,7 +1390,7 @@ fn every_failure_puts_everything_back() {
             }
             let (before, after, frame) = boot(m);
             assert!(after.bad.is_empty(), "{board:?}, {name}: {:#?}\n{}", after.bad, after.text);
-            assert!(after.text.contains(says), "{board:?}, {name}:\n{}", after.text);
+            assert!(shown(&after).contains(says), "{board:?}, {name}:\n{}", after.text);
             assert!(after.waiting, "{board:?}, {name}: it waits for a key, so that the text can be read");
             untouched(&before, &after, frame);
             assert!(after.parts[0].files.contains_key(FAILED_FILE), "{board:?}, {name}: the next start must know");
@@ -1347,7 +1404,7 @@ fn a_register_that_does_not_go_back_restarts_the_pc() {
     (m.stuck, m.comes_back) = (true, true);
     let (_, after, _) = boot(m);
     clean(&after);
-    assert!(after.reset && after.text.contains("The PC restarts"), "{}", after.text);
+    assert!(after.reset && shown(&after).contains("The PC restarts"), "{}", after.text);
 }
 
 #[test]
@@ -1417,7 +1474,7 @@ fn a_pc_it_does_not_know_is_left_alone_and_windows_starts_as_always() {
         change(&mut m);
         let (before, after, frame) = boot(m);
         assert!(after.bad.iter().all(|b| name == "decoding off" && b.contains("does not answer")), "{name}: {:#?}\n{}", after.bad, after.text);
-        assert!(after.text.contains(says), "{name}:\n{}", after.text);
+        assert!(shown(&after).contains(says), "{name}:\n{}", after.text);
         assert_eq!((after.writes, after.started), (0, Some(1)), "{name}:\n{}", after.text);
         untouched(&before, &after, frame);
     }
@@ -1434,7 +1491,7 @@ fn a_pc_whose_board_gave_the_window_already_is_left_alone() {
         let m = M { tpl: 4, started: None, loaded: None, usb_let_go: 0, writes: 0, text: String::new(), opened: vec![], keys: VecDeque::new(), ..m };
         let (before, after, frame) = boot(m);
         clean(&after);
-        assert!(after.text.contains("Resizable BAR is on already"), "{board:?}: {}", after.text);
+        assert!(shown(&after).contains("Resizable BAR is on already"), "{board:?}: {}", after.text);
         assert_eq!((after.writes, after.started), (0, Some(1)));
         untouched(&before, &after, frame);
     }
@@ -1474,8 +1531,8 @@ fn windows_is_found_and_chosen() {
     m.parts[1].files.clear();
     let (before, after, frame) = boot(m);
     clean(&after);
-    assert!(after.text.contains("No Windows or Linux that starts through UEFI") && after.waiting);
-    assert!(after.text.contains("see \"Windows installed the old way\""));
+    assert!(shown(&after).contains("No Windows or Linux that starts through UEFI") && after.waiting);
+    assert!(shown(&after).contains("see \"Windows installed the old way\""));
     assert_eq!(after.writes, 0);
     untouched(&before, &after, frame);
     // Windows installed the old way, with its UEFI start files put on this program's stick.
@@ -1495,7 +1552,7 @@ fn windows_is_found_and_chosen() {
     let (_, after, _) = boot(m);
     clean(&after);
     assert_eq!(after.started, Some(1));
-    assert!(after.text.contains("2  Windows, 100 MB SYSTEM"), "{}", after.text);
+    assert!(shown(&after).contains("2  Windows, 100 MB SYSTEM"), "{}", after.text);
 }
 
 #[test]
@@ -1524,10 +1581,10 @@ fn every_newer_card_on_every_board_gets_its_window() {
             assert_eq!(after.started, Some(1), "{name}: Windows did not start\n{}", after.text);
             // 36 address bits are 64 GB for everything: a 48 GB card's 16 GB at least have no room.
             if board == Board::IntelOld && card.2 > 32768 {
-                assert!(after.text.contains("no free place") && after.writes == 0, "{name}\n{}", after.text);
+                assert!(shown(&after).contains("no free place") && after.writes == 0, "{name}\n{}", after.text);
                 continue;
             }
-            assert!(after.text.contains(&format!("Card: {}", crate::card::family(card.0 as u16).unwrap().name)), "{name}\n{}", after.text);
+            assert!(shown(&after).contains(&format!("Card: {}", crate::card::family(card.0 as u16).unwrap().name)), "{name}\n{}", after.text);
             let got = after.bar1_size() >> 20;
             let want = card.2.next_power_of_two();
             if board == Board::IntelOld && want > 8192 {
@@ -1566,7 +1623,7 @@ fn a_newer_card_without_big_sizes_is_left_alone() {
     for board in BOARDS {
         let (before, after, frame) = boot(native_pc(board, (0x2206, "RTX 3080", 10240, 8, 0xbb0)));
         assert!(after.bad.is_empty(), "{board:?}: {:#?}", after.bad);
-        assert!(after.text.contains(crate::card::SMALL), "{board:?}:\n{}", after.text);
+        assert!(shown(&after).contains(crate::card::SMALL), "{board:?}:\n{}", after.text);
         assert!(after.parts[0].files[REPORT_FILE].windows(crate::card::SMALL.len()).any(|w| w == crate::card::SMALL.as_bytes()));
         assert_eq!((after.writes, after.started), (0, Some(1)));
         untouched(&before, &after, frame);
@@ -1580,7 +1637,7 @@ fn a_newer_card_without_the_capability_is_left_alone() {
     m.f[g].cfg.insert(0x250, 0x1_0004);
     let (before, after, frame) = boot(m);
     clean(&after);
-    assert!(after.text.contains("no Resizable BAR entry for its big window"), "{}", after.text);
+    assert!(shown(&after).contains("no Resizable BAR entry for its big window"), "{}", after.text);
     assert_eq!((after.writes, after.started), (0, Some(1)));
     untouched(&before, &after, frame);
 }
@@ -1593,7 +1650,7 @@ fn a_newer_card_whose_board_gave_the_window_already_is_left_alone() {
         m.screen_at = m.screen_at.map(|_| frame);
         let (before, after, frame) = boot(m);
         clean(&after);
-        assert!(after.text.contains("Resizable BAR is on already"), "{board:?}: {}", after.text);
+        assert!(shown(&after).contains("Resizable BAR is on already"), "{board:?}: {}", after.text);
         assert_eq!((after.writes, after.started), (0, Some(1)));
         untouched(&before, &after, frame);
     }
@@ -1612,7 +1669,7 @@ fn a_newer_card_that_fails_puts_everything_back() {
             let (before, after, frame) = boot(m);
             assert!(after.bad.is_empty(), "{board:?}: {:#?}\n{}", after.bad, after.text);
             let says = if dead { "did not answer at the new address" } else { "Windows did not start" };
-            assert!(after.text.contains(says) && after.text.contains("Everything was put back"), "{board:?}:\n{}", after.text);
+            assert!(shown(&after).contains(says) && shown(&after).contains("Everything was put back"), "{board:?}:\n{}", after.text);
             untouched(&before, &after, frame);
             assert!(after.parts[0].files.contains_key(FAILED_FILE));
         }
@@ -1648,8 +1705,8 @@ fn linux_alone_starts_with_the_window() {
             clean(&after);
             assert!(after.big_when_started, "{folder}:\n{}", after.text);
             assert_eq!(after.started_file.as_deref(), Some(format!("\\EFI\\{folder}\\{}", files[0]).as_str()));
-            assert!(after.text.contains(&format!("ENTER  {title} with the big window")), "{}", after.text);
-            assert!(after.text.contains(&format!("Starting {title} with the window")), "{}", after.text);
+            assert!(shown(&after).contains(&format!("ENTER  {title} with the big window")), "{}", after.text);
+            assert!(shown(&after).contains(&format!("Starting {title} with the window")), "{}", after.text);
             let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
             assert!(report.contains(&format!("found: \\EFI\\{folder}\\{}", files[0])) && report.contains("(Linux)"), "{report}");
         }
@@ -1668,7 +1725,7 @@ fn windows_and_linux_side_by_side_ask_which_one() {
         // No key: the first, Windows, after both waits.
         let (_, after, _) = boot(m.clone());
         clean(&after);
-        assert!(after.text.contains("This PC can start: Windows, ubuntu.") && after.text.contains("Which one?"), "{}", after.text);
+        assert!(shown(&after).contains("This PC can start: Windows, ubuntu.") && shown(&after).contains("Which one?"), "{}", after.text);
         assert_eq!((after.started, after.big_when_started), (Some(1), true));
         // ENTER, then 2: ubuntu with the window.
         let (_, after, _) = boot(M { keys: VecDeque::from([(3, '\r'), (3, '2')]), ..m.clone() });
@@ -1678,7 +1735,7 @@ fn windows_and_linux_side_by_side_ask_which_one() {
         let (before, after, frame) = boot(M { keys: VecDeque::from([(3, 'n'), (3, '2')]), ..m.clone() });
         clean(&after);
         assert_eq!((after.started, after.writes), (Some(at), 0));
-        assert!(after.text.contains("Starting ubuntu as always"), "{}", after.text);
+        assert!(shown(&after).contains("Starting ubuntu as always"), "{}", after.text);
         untouched(&before, &after, frame);
         // R: both in the report, nothing started.
         let (before, after, frame) = boot(M { keys: VecDeque::from([(3, 'r')]), ..m });
@@ -1720,7 +1777,7 @@ fn the_firmwares_own_boot_order_is_followed() {
     clean(&after);
     assert_eq!((after.started_file.as_deref(), after.big_when_started), (Some("\\EFI\\ubuntu\\shimx64.efi"), true), "{}", after.text);
     assert!(after.started_options.is_empty());
-    assert!(after.text.contains("This PC can start: ubuntu, Windows, Arch Linux."), "{}", after.text);
+    assert!(shown(&after).contains("This PC can start: ubuntu, Windows, Arch Linux."), "{}", after.text);
     let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
     for line in [
         "BootOrder: 0005 0003 0000 0001 0004 0006 0007 0002 0009 000A 0008",
@@ -1768,7 +1825,7 @@ fn a_disks_own_fallback_program_stands_only_where_nothing_else_does() {
     clean(&after);
     let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
     assert!(report.contains("systems to start: 2") && report.contains("1  UEFI OS 2 (Other)") && report.contains("2  Windows (Windows)"), "{report}");
-    assert!(after.text.contains("This PC can start: UEFI OS 2, Windows."), "{}", after.text);
+    assert!(shown(&after).contains("This PC can start: UEFI OS 2, Windows."), "{}", after.text);
 }
 
 #[test]
@@ -1780,7 +1837,7 @@ fn a_linux_that_fails_leaves_everything_as_it_was() {
     m.parts[1].files.insert("\\EFI\\fedora\\shimx64.efi".into(), b"bad".to_vec());
     let (before, after, frame) = boot(m.clone());
     clean(&after);
-    assert!(after.text.contains("fedora was not started: its start program did not load. Nothing was changed."), "{}", after.text);
+    assert!(shown(&after).contains("fedora was not started: its start program did not load. Nothing was changed."), "{}", after.text);
     assert!(after.waiting);
     assert_eq!(after.writes, 0);
     untouched(&before, &after, frame);
@@ -1789,7 +1846,7 @@ fn a_linux_that_fails_leaves_everything_as_it_was() {
     m.comes_back = true;
     let (before, after, frame) = boot(m);
     clean(&after);
-    assert!(after.text.contains("It did not work: Linux did not start. Everything was put back."), "{}", after.text);
+    assert!(shown(&after).contains("It did not work: Linux did not start. Everything was put back."), "{}", after.text);
     untouched(&before, &after, frame);
     assert!(after.parts[0].files.contains_key(FAILED_FILE));
 }
@@ -1803,9 +1860,9 @@ fn neither_windows_nor_linux_changes_nothing() {
         m.keys.push_back((3, key));
         let (before, after, frame) = boot(m);
         clean(&after);
-        assert!(after.text.contains("No Windows or Linux that starts through UEFI was found on this PC."), "{}", after.text);
+        assert!(shown(&after).contains("No Windows or Linux that starts through UEFI was found on this PC."), "{}", after.text);
         assert_eq!((after.writes, after.started), (0, None));
-        assert!(after.waiting || key == 'r' && after.text.contains("Nothing was changed"), "{key:?}:\n{}", after.text);
+        assert!(after.waiting || key == 'r' && shown(&after).contains("Nothing was changed"), "{key:?}:\n{}", after.text);
         untouched(&before, &after, frame);
     }
 }
@@ -1834,7 +1891,7 @@ fn every_rtx_20_and_gtx_16_card_on_every_board_starts_linux_with_the_window() {
                 assert_ne!(frame, home, "{name}: Linux would draw at the card's old address");
                 assert!(!after.own_mode_change, "{name}: the screen's mode change was not watched");
             }
-            assert!(after.text.contains("Starting ubuntu with the window"), "{name}\n{}", after.text);
+            assert!(shown(&after).contains("Starting ubuntu with the window"), "{name}\n{}", after.text);
         }
     }
 }
@@ -1888,7 +1945,7 @@ fn a_linux_live_stick_beside_windows_starts_with_the_window() {
         // ENTER, then 2: Linux from the stick, with the window; GRUB changes the screen's mode.
         let (before, after, frame) = boot(M { keys: VecDeque::from([(3, '\r'), (3, '2')]), changes_mode: true, ..m.clone() });
         clean(&after);
-        assert!(after.text.contains("This PC can start: Windows, Linux."), "{}", after.text);
+        assert!(shown(&after).contains("This PC can start: Windows, Linux."), "{}", after.text);
         assert_eq!((after.started, after.started_file.as_deref(), after.big_when_started), (Some(at), Some(OWN_FILE), true), "{}", after.text);
         assert_ne!(frame, before.screen_at.unwrap());
         let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
@@ -1910,7 +1967,7 @@ fn a_linux_live_stick_alone_starts_with_the_window() {
     let at = live_stick(&mut m, "", "\\EFI\\BOOT\\mmx64.efi");
     let (_, after, _) = boot(M { changes_mode: true, ..m });
     clean(&after);
-    assert!(after.text.contains("ENTER  Linux with the big window"), "{}", after.text);
+    assert!(shown(&after).contains("ENTER  Linux with the big window"), "{}", after.text);
     assert_eq!((after.started, after.started_file.as_deref(), after.big_when_started), (Some(at), Some(OWN_FILE), true));
 }
 
@@ -1937,7 +1994,7 @@ fn a_fallback_program_counts_as_linux_only_with_linux_beside_it() {
     ] {
         assert!(report.contains(line), "{line}\n{report}");
     }
-    assert!(after.text.contains("This PC can start: UEFI: Stick, Windows."), "{}", after.text);
+    assert!(shown(&after).contains("This PC can start: UEFI: Stick, Windows."), "{}", after.text);
 }
 
 // Secure Boot: started through shim.
@@ -1963,7 +2020,7 @@ fn started_through_shim_its_own_stick_is_not_taken_for_linux() {
     ]);
     let (_, after, _) = boot(m.clone());
     clean(&after);
-    assert!(after.text.contains("ENTER  Windows with the big window"), "{}", after.text);
+    assert!(shown(&after).contains("ENTER  Windows with the big window"), "{}", after.text);
     assert_eq!((after.started_file.as_deref(), after.big_when_started), (Some(WINDOWS_FILE), true));
     let report = String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).into_owned();
     for line in ["Secure Boot: on", "this program: \\EFI\\BOOT\\grubx64.efi", "Boot0000 \"UEFI: USB stick\" \\EFI\\BOOT\\BOOTX64.EFI: this program itself", "systems to start: 1"] {
@@ -1974,7 +2031,7 @@ fn started_through_shim_its_own_stick_is_not_taken_for_linux() {
     m.vars.insert("SecureBoot".into(), vec![0]);
     let (_, after, _) = boot(M { keys: VecDeque::from([(3, '\r'), (3, '2')]), ..m.clone() });
     clean(&after);
-    assert!(after.text.contains("This PC can start: Windows, Linux."), "{}", after.text);
+    assert!(shown(&after).contains("This PC can start: Windows, Linux."), "{}", after.text);
     assert_eq!((after.started, after.started_file.as_deref(), after.big_when_started), (Some(at), Some(OWN_FILE), true));
     assert!(String::from_utf8_lossy(&after.parts[0].files[REPORT_FILE]).contains("Secure Boot: off"));
     m.vars.remove("SecureBoot");
@@ -2009,4 +2066,69 @@ fn the_newer_families_are_known_and_others_are_not() {
     for v in [0, 512, 0xbadf_5040, 0xffff_ffff] {
         assert_eq!(memory_mb_of(v), None, "{v:#x}");
     }
+}
+
+#[test]
+fn the_logo_goes_top_left_and_the_text_in_the_middle() {
+    use crate::logo::{Layout, layout};
+    let l = |logo, link, text| Layout { logo, link, text };
+    // A third of the screen high, the page under it; the text 50 columns wide, a third down.
+    assert_eq!(layout(Some((1920, 1080)), 240, 56), l(Some((24, 24, 360)), (8, 21), (95, 18, 50)));
+    assert_eq!(layout(Some((2560, 1440)), 320, 75), l(Some((24, 24, 480)), (16, 27), (135, 25, 50)));
+    assert_eq!(layout(Some((3840, 2160)), 480, 113), l(Some((24, 24, 720)), (31, 40), (215, 37, 50)));
+    assert_eq!(layout(Some((1024, 768)), 128, 40), l(Some((24, 24, 256)), (2, 15), (39, 13, 50)));
+    // 80 x 25 characters in the middle of 1920 x 1080: the logo is outside them, the page is not.
+    assert_eq!(layout(Some((1920, 1080)), 80, 25), l(Some((24, 24, 360)), (0, 0), (15, 2, 50)));
+    // No logo: too few rows where the characters cover it; no screen to draw on; too narrow.
+    assert_eq!(layout(Some((1920, 1080)), 240, 25), l(None, (0, 0), (95, 2, 50)));
+    assert_eq!(layout(None, 240, 56), l(None, (0, 0), (95, 18, 50)));
+    assert_eq!(layout(Some((800, 600)), 100, 31), l(None, (0, 0), (25, 10, 50)));
+    assert_eq!(layout(Some((640, 480)), 40, 25), l(None, (0, 0), (0, 2, 39)));
+}
+
+#[test]
+fn the_logo_unpacks_and_scales() {
+    use crate::logo::{row, unpack};
+    let logo = include_bytes!("logo.bin");
+    let (w, h, n) = (usize::from(u16::from_le_bytes([logo[0], logo[1]])), usize::from(u16::from_le_bytes([logo[2], logo[3]])), usize::from(logo[4]));
+    assert_eq!((w, h), (1440, 1440));
+    let mut colours = [0u32; 256];
+    for (c, [r, g, b]) in colours.iter_mut().zip(logo[5..5 + 3 * n].as_chunks::<3>().0) {
+        *c = (u32::from(*r) << 16) | (u32::from(*g) << 8) | u32::from(*b);
+    }
+    let mut pixels = vec![0u8; w * h];
+    assert!(unpack(&logo[5 + 3 * n..], &mut pixels));
+    assert!(!unpack(&logo[5 + 3 * n..logo.len() - 1], &mut pixels), "cut short");
+    assert!(!unpack(&logo[5 + 3 * n..], &mut pixels[1..]), "too long");
+    // The corners are black exactly, so that no square shows on the black screen; the middle is not.
+    for size in [480, 1080, 1440, 2160] {
+        let mut out = vec![1u32; size];
+        for y in [0, size / 2, size - 1] {
+            row(&pixels, w, h, &colours, size, y, &mut out);
+            assert_eq!((out[0], out[size - 1]), (0, 0), "{size}, row {y}");
+            if y == size / 2 {
+                assert!(out.iter().any(|&p| p >> 16 & 0xff > 0x80), "{size}: no red in the middle");
+            }
+        }
+    }
+    // At its own size the pixels are its colours.
+    let mut out = vec![0u32; w];
+    row(&pixels, w, h, &colours, w, 700, &mut out);
+    assert!(out.iter().zip(&pixels[700 * w..701 * w]).all(|(&p, &i)| p == colours[usize::from(i)]));
+}
+
+#[test]
+fn the_logo_is_drawn_and_windows_starts_as_before() {
+    let mut m = pc(Board::RyzenLow, mine());
+    m.logo = true;
+    let (before, after, _) = boot(m);
+    clean(&after);
+    assert_eq!(after.drawn, 360);
+    assert_eq!(after.started, Some(1));
+    assert!(after.text.starts_with("github.com/Wallsy19/scorpions-rebar\n"), "{}", after.text);
+    // The text keeps to its 50 columns (the countdown writes over its own line).
+    for line in after.text.lines().filter(|l| !l.contains("Without a key")) {
+        assert!(line.chars().count() <= 50, "{line:?}");
+    }
+    steps_stay_inside(&before, &after);
 }

@@ -61,6 +61,28 @@ pub struct TextInput {
 pub struct TextOutput {
     pub reset: unsafe extern "efiapi" fn(*mut TextOutput, u8) -> Status,
     pub output_string: unsafe extern "efiapi" fn(*mut TextOutput, *const u16) -> Status,
+    /// 0 when the console can show every character of the string.
+    pub test_string: unsafe extern "efiapi" fn(*mut TextOutput, *const u16) -> Status,
+    /// The columns and rows of a text mode.
+    pub query_mode: unsafe extern "efiapi" fn(*mut TextOutput, usize, *mut usize, *mut usize) -> Status,
+    pub set_mode: usize,
+    /// The colours of what is written next: the text's in bits 3:0, the background's in 6:4.
+    pub set_attribute: unsafe extern "efiapi" fn(*mut TextOutput, usize) -> Status,
+    pub clear_screen: unsafe extern "efiapi" fn(*mut TextOutput) -> Status,
+    /// To a column and a row.
+    pub set_cursor_position: unsafe extern "efiapi" fn(*mut TextOutput, usize, usize) -> Status,
+    pub enable_cursor: unsafe extern "efiapi" fn(*mut TextOutput, u8) -> Status,
+    pub mode: *mut TextMode,
+}
+
+#[repr(C)]
+pub struct TextMode {
+    pub max_mode: i32,
+    pub mode: i32,
+    pub attribute: i32,
+    pub cursor_column: i32,
+    pub cursor_row: i32,
+    pub cursor_visible: u8,
 }
 
 /// Boot services in the specification's order; the ones not called are placeholders.
@@ -213,16 +235,21 @@ pub const WIDTH_U32: u32 = 2;
 pub const RESET_COLD: u32 = 0;
 
 
-/// EFI_GRAPHICS_OUTPUT_PROTOCOL, for its mode and its mode change.
+/// EFI_GRAPHICS_OUTPUT_PROTOCOL, for its mode, its mode change, and drawing.
 #[repr(C)]
 pub struct Gop {
     pub query_mode: usize,
     pub set_mode: Option<SetMode>,
-    pub blt: usize,
+    pub blt: Option<Blt>,
     pub mode: *mut GopMode,
 }
 
 pub type SetMode = unsafe extern "efiapi" fn(*mut Gop, u32) -> Status;
+/// Pixels (blue, green, red, unused: one `u32` each), what to do with them, from where in them,
+/// to where on the screen, width, height, and the bytes of a line of them.
+pub type Blt = unsafe extern "efiapi" fn(*mut Gop, *mut u32, u32, usize, usize, usize, usize, usize, usize, usize) -> Status;
+/// [`Blt`]: from the pixels to the screen.
+pub const BUFFER_TO_VIDEO: u32 = 2;
 
 #[repr(C)]
 pub struct GopMode {

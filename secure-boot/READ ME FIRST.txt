@@ -2,8 +2,8 @@ SCORPION'S REBAR {VERSION}, FOR PCS WITH SECURE BOOT ON
 Resizable BAR for NVIDIA cards, with nothing flashed.
 
 USE AT YOUR OWN RISK. Read the page first: https://github.com/Wallsy19/scorpions-rebar
-NOT TESTED ON A REAL PC YET: that will be done another day. You are
-free to try it before then; please tell us how it went on the page.
+Works on our own test PC with Secure Boot on. Other PCs have not been
+tried yet: please tell us how it went on the page.
 
 This stick starts through shim, the loader Linux uses, which Microsoft
 has signed (Fedora's, unchanged). shim starts only programs you have
