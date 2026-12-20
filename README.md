@@ -49,7 +49,8 @@ changes nothing, and [tell us how it went](../../issues/new/choose).
 | Windows 10 | ✅ Works, with the same numbers |
 | Linux that starts through UEFI (shim, GRUB or systemd-boot), installed or from a live stick | 🟡 Started the same way, with the window already open; not tried yet. On RTX 20 and GTX 16 cards, the register this program uses works under Linux ([GTX 1650](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5), [Quadro RTX 4000](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/7)) |
 | Windows or Linux with Secure Boot on, through the [Secure Boot stick](#with-secure-boot-on) | 🟡 New: checked file by file, not started on a real PC yet |
-| A system that starts the old way (MBR disk, "Legacy") | ❌ Not as it is: it has to start through UEFI first |
+| Windows installed the old way ("Legacy", MBR disk), on a board that also has UEFI | ✅ Started the new way, after one Windows command: see [Windows installed the old way](#windows-installed-the-old-way). Our own test PC starts like this |
+| A board without UEFI (roughly before 2011), or Linux installed the old way | ❌ Not possible: the program needs UEFI, and so does the system it starts |
 
 Our test PC: Ryzen 5 5600X, Gigabyte B450M DS3H, NVIDIA driver 610.47, with CSM on in the BIOS
 setup. One Intel board works as well, also with Secure Boot on ([issue #1](../../issues/1); its
@@ -64,7 +65,8 @@ You need:
 - an RTX 20 or GTX 16 card, or an RTX 30, 40 or 50 card on a board without a Resizable BAR setting,
   in the slot that is wired to the processor (the top one);
 - Windows or Linux that starts through UEFI (Windows: `msinfo32` says *BIOS Mode: UEFI*; Linux: the
-  folder `/sys/firmware/efi` exists);
+  folder `/sys/firmware/efi` exists). *BIOS Mode: Legacy* works too on most boards: see
+  [Windows installed the old way](#windows-installed-the-old-way);
 - in the BIOS setup: **Above 4G Decoding on**. Secure Boot **off** with the plain stick, or **on**
   with the [Secure Boot stick](#with-secure-boot-on);
 - a USB stick formatted as FAT32.
@@ -108,6 +110,33 @@ a *Total* as big as the card's memory or bigger (256 MiB without it). On Linux, 
 is `lspci -vv -d 10de: | grep "Region 1"` in a terminal: it shows the card's window as *size=4G*,
 *size=8G* or more (*size=256M* without it). There, `nvidia-smi` can show the size the card offers
 rather than the one it has.
+
+## Windows installed the old way
+
+If `msinfo32` says *BIOS Mode: Legacy*, Windows was installed the old way (on an MBR disk). Most
+boards from about 2012 on can still start it the new way, through UEFI: their BIOS setup has a
+*CSM* setting, or a choice of *UEFI and Legacy*. Windows only needs its new-way start files, and
+those can go on the stick. Our own test PC starts like this, from a small FAT32 partition on its
+drive instead of a stick.
+
+1. Plug in the stick (FAT32) and note its drive letter: `E:` here.
+2. Open *Command Prompt* as administrator and type:
+
+   ```
+   bcdboot C:\Windows /s E: /f UEFI
+   ```
+
+   This is Windows' own tool. It copies Windows' new-way start files onto the stick; the Windows
+   drive stays as it is.
+3. Then unpack the zip onto the stick, replacing `EFI\BOOT\BOOTX64.EFI` if asked: the command may
+   have put a copy of Windows' start program there.
+4. Leave CSM as it is, and start from the stick's `UEFI:` entry as in [Use it](#use-it). The
+   program finds Windows' start files on the stick and starts Windows the new way.
+
+With BitLocker on, Windows will most likely ask for the recovery key the first time it starts this
+way. If you move or resize Windows' partition later, run the command again. Without the stick the
+PC starts the old way, as before. This is for the plain stick; it has not been tried with the
+Secure Boot stick.
 
 ## With Secure Boot on
 
@@ -177,7 +206,7 @@ The program says why on the screen and saves a report as `scorpions-rebar.txt` o
 | What you see | What to do |
 |---|---|
 | *turn on Above 4G Decoding* | Turn it on in the BIOS setup; on some boards CSM has to be off too |
-| *No Windows or Linux that starts through UEFI* | This system starts the old way; it cannot be used here |
+| *No Windows or Linux that starts through UEFI* | Windows installed the old way: see [Windows installed the old way](#windows-installed-the-old-way). Linux installed the old way cannot be used here |
 | *behind a second bridge* | Put the card in the top slot, without a riser that has a switch |
 | *the card does not have the size register* | This card cannot do it this way. Please send the report |
 | *the card itself offers no window bigger than 256 MB* | This card's own firmware has no Resizable BAR. The program never changes the card, so it cannot help here |
