@@ -64,8 +64,8 @@ You need:
   in the slot that is wired to the processor (the top one);
 - Windows or Linux that starts through UEFI (Windows: `msinfo32` says *BIOS Mode: UEFI*; Linux: the
   folder `/sys/firmware/efi` exists);
-- in the BIOS setup: **Above 4G Decoding on**, and **Secure Boot off**, or else the
-  [Secure Boot stick](#with-secure-boot-on);
+- in the BIOS setup: **Above 4G Decoding on**. Secure Boot **off** with the plain stick, or **on**
+  with the [Secure Boot stick](#with-secure-boot-on);
 - a USB stick formatted as FAT32.
 
 Know this first:
@@ -75,9 +75,11 @@ Know this first:
 - **Online games:** some anti-cheat programs want Secure Boot on. With the Secure Boot stick it stays
   on, but no anti-cheat program has been tried with this yet. Do not use it for them if you are
   not sure.
-- **Linux:** with the plain stick Secure Boot has to be off; shim then starts GRUB as always. A Linux
-  live stick works as well: plug it in beside this program's stick, and pick Linux from the list.
-  The screen may stay dark until Linux's own graphics driver has started.
+- **Linux** starts through its own shim and GRUB, as always. Secure Boot can stay on with the
+  [Secure Boot stick](#with-secure-boot-on), for Linux that starts through shim, as most do; with
+  the plain stick it has to be off. A Linux live stick works as well: plug it in beside this
+  program's stick, and pick Linux from the list. The screen may stay dark until Linux's own graphics
+  driver has started.
 - **Not tried yet:** sleep and hibernation with the window open. Shut down or restart instead.
 
 ## Use it
