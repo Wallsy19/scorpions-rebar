@@ -77,9 +77,12 @@ Know this first:
 
 - **BitLocker or device encryption:** Windows may ask for your **recovery key** when Secure Boot is
   turned off or the PC starts another way. Have the key, or suspend BitLocker first.
-- **Online games:** some anti-cheat programs want Secure Boot on. With the Secure Boot stick it stays
-  on, but no anti-cheat program has been tried with this yet. Do not use it for them if you are
-  not sure.
+- **Online games and anti-cheat:** the program never touches a game. It reads and writes no game's
+  files or memory, installs no driver, and nothing of it is left running once Windows has started:
+  anti-cheat sees an ordinary PC with Resizable BAR on, as on a board whose BIOS has the setting.
+  Some anti-cheat programs want Secure Boot on: for those games, use the
+  [Secure Boot stick](#with-secure-boot-on). Not every game has been tried yet:
+  [tell us](../../issues/new/choose) if one does not start.
 - **Linux** starts through its own shim and GRUB, as always. Secure Boot can stay on with the
   [Secure Boot stick](#with-secure-boot-on), for Linux that starts through shim, as most do; with
   the plain stick it has to be off. A Linux live stick works as well: plug it in beside this
