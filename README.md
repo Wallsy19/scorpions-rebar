@@ -25,7 +25,7 @@ Download it from [Releases](../../releases).
 |---|---|---|
 | RTX 2060 6 GB (TU104, `10de:1e89`) | 8 GB | ✅ Works in Windows 10 and Windows 11, tested by us |
 | GTX 1650 (TU117, `10de:1f82`) | 4 GB | ✅ Works in Windows 11 on an Intel board (ASUS Prime B660, Core i5-12600KF), [reported in issue #1](../../issues/1) |
-| RTX 2060 12 GB (TU106, `10de:1f03`) | 16 GB | ✅ Works in Windows 11 on the same Intel board, [reported in issue #1](../../issues/1); its report file is still to come |
+| RTX 2060 12 GB (TU106, `10de:1f03`) | 16 GB | ✅ Works in Windows 11 on the same Intel board, also with Secure Boot on: 16 GB, seen in HWiNFO64, [reported in issue #1](../../issues/1) |
 | GTX 1650 (TU106, `10de:1f0a`), Quadro RTX 4000 (TU104) | 4 GB, 8 GB | 🟡 The same register works on Linux, reported to geforce-bar1-resize ([GTX 1650](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5), [Quadro RTX 4000](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/7)); not tried with this program |
 | RTX 2060 6 GB, 2060 Super, 2070 (TU106) and RTX 2070 Super, 2080, 2080 Super (TU104) | 8 GB | 🟡 Same chips as above, not tried yet |
 | RTX 2080 Ti (TU102), Titan RTX | 16 GB, 32 GB | 🟡 Same family, not tried yet |
@@ -52,9 +52,10 @@ changes nothing, and [tell us how it went](../../issues/new/choose).
 | A system that starts the old way (MBR disk, "Legacy") | ❌ Not as it is: it has to start through UEFI first |
 
 Our test PC: Ryzen 5 5600X, Gigabyte B450M DS3H, NVIDIA driver 610.47, with CSM on in the BIOS
-setup. One Intel board works as well ([issue #1](../../issues/1)). Other Intel and AMD boards, CSM
-off, Linux, Secure Boot on, and RTX 30 or newer cards have only been tried in simulation, so a report
-from such a PC helps the most.
+setup. One Intel board works as well, also with Secure Boot on ([issue #1](../../issues/1); its
+owner signed the program with their own key, [see below](#with-secure-boot-on)). Other Intel and AMD
+boards, Linux, the Secure Boot stick, and RTX 30 or newer cards have only been tried in simulation,
+so a report from such a PC helps the most.
 
 ## Before you start
 
@@ -147,6 +148,11 @@ Know this too:
   starts through shim. Have it ready.
 - shim, like every current Linux, may update the PC's list of blocked old Linux start programs
   (*SBAT*). Windows is not affected.
+- **Another way**, if your BIOS setup lets you add your own Secure Boot keys: sign the program
+  (`EFI\BOOT\BOOTX64.EFI` from the plain stick) with a key of your own, and add its certificate to
+  the BIOS's own list (*db*). That works with Secure Boot on: [reported in issue #1](../../issues/1).
+  It changes the BIOS's keys, so do it only if you know how, have the BitLocker recovery key ready,
+  and sign each new version again.
 
 ## Which games use it
 
@@ -161,6 +167,8 @@ The window is there for every program, until you restart. What a game makes of i
 
 Do not expect wonders: some games gain, some do nothing, some lose a little. In our own first test,
 with an emulator on an RTX 2060 6 GB, data reached the card faster, but the frame rate did not rise.
+On an RTX 2060 12 GB, with the Profile Inspector setting, about 8% more frames in some games were
+[reported](../../issues/1).
 
 ## If it does not work
 
