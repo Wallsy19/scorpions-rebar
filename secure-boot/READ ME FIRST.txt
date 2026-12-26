@@ -33,8 +33,9 @@ approved: the first time, you approve this program's key, once.
    R     = only a report, changes nothing
 
 AMD CARDS ARE NEW HERE and not tried on a real card yet: press R first and
-send us the report. RX 400, RX 500 and Vega also need a setting in Windows:
-see "AMD cards" on the page.
+send us the report. RX 400, RX 500, Vega and Radeon VII also need a setting
+in Windows: Scorpion's Rebar Setup turns it on and off for you. See "AMD
+cards" on the page.
 
 THEN, IN WINDOWS, WITH AN NVIDIA CARD: open Scorpions-Rebar-Games.exe on
 this stick. NVIDIA's driver uses the big window only for the games on its

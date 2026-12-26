@@ -1,5 +1,6 @@
 //! What people read: the question before the work, and what to do after it.
 
+use crate::amd::State;
 use crate::package::Package;
 use crate::pc::Pc;
 use crate::targets::*;
@@ -53,8 +54,43 @@ pub fn question(t: &Target) -> (String, bool) {
     }
 }
 
-/// What to do now, for this PC, this version and this place.
-pub fn next(pc: &Pc, package: Package, stick: bool, letter: char) -> String {
+/// The line about an AMD card that needs a setting in Windows, and what the button beside it says.
+pub fn amd(names: &str, state: State) -> (String, &'static str) {
+    match state {
+        State::Off => (format!("{names}: AMD's Windows driver leaves the big window unused until a setting is changed."), "Turn it on"),
+        State::On => (format!("{names}: AMD's setting for the big window is on. A new driver can undo it: then look here again."), "Turn it off"),
+        State::NoDriver => (format!("{names}: AMD's driver is not installed. Install it first, then start this setup again."), "Turn it on"),
+    }
+}
+
+/// The question before the setting is changed.
+pub fn amd_question(names: &str, on: bool) -> String {
+    if on {
+        format!(
+            "Turn on AMD's setting for the big window?\n\n{names}\n\nAMD's Windows driver does not use the big window on this card by itself. \
+             This sets three values for this card in Windows' registry, so that it does. What was there is noted, and \"Turn it off\" in this setup \
+             puts it back.\n\nAMD does not support this on this card, and we have not tried it on a real one yet. It counts from the next restart."
+        )
+    } else {
+        format!(
+            "Turn off AMD's setting for the big window?\n\n{names}\n\nThe three values in Windows' registry go back to what they were before. \
+             It counts from the next restart."
+        )
+    }
+}
+
+/// When it is done.
+pub fn amd_done(on: bool) -> &'static str {
+    if on {
+        "AMD's setting is on. It counts from the next restart.\n\nIf Windows has trouble after that: start it without the stick, open this setup again and click \"Turn it off\"."
+    } else {
+        "AMD's setting is off again. It counts from the next restart."
+    }
+}
+
+/// What to do now, for this PC, this version and this place. `amd`: there is an AMD card that needs a
+/// setting in Windows, and how that is.
+pub fn next(pc: &Pc, package: Package, stick: bool, letter: char, amd: Option<State>) -> String {
     let mut steps: Vec<String> = Vec::new();
     if pc.encrypted {
         steps.push(
@@ -99,11 +135,23 @@ pub fn next(pc: &Pc, package: Package, stick: bool, letter: char) -> String {
     }
     steps.push("Press Enter for Windows with the big window, N for Windows as always, or R for a report that changes nothing.".into());
 
-    steps.push(format!(
+    let games = format!(
         "With an AMD card: see \"AMD cards\" on the project's page. With an NVIDIA card, then, in Windows, open Scorpions-Rebar-Games.exe on {}. NVIDIA's driver uses the big window only for the games on its own list: \
          there you turn it on for all your games with one click, and \"Find the best\" measures a game and leaves it at the best setting: faster, or as fast and smoother.",
         if stick { "the stick".into() } else { format!("{letter}:") }
-    ));
+    );
+    let look = "Is the window open? GPU-Z shows its size, on the Advanced page under Resizable BAR: that size is what counts.";
+    steps.push(match amd {
+        None => games,
+        Some(State::On) => format!(
+            "AMD's setting in Windows is on for your card: there is nothing more to do. {look} \
+             After you install a new AMD driver, start this setup again and see if the setting is still on."
+        ),
+        Some(State::Off) => "AMD's setting in Windows is still off, so AMD's driver leaves the big window unused. Start this setup again and click \"Turn it on\".".into(),
+        Some(State::NoDriver) => {
+            "Install AMD's driver, start this setup again and click \"Turn it on\", then restart as in the steps above: AMD's driver leaves the big window unused without that setting.".into()
+        }
+    });
 
     let mut text = String::from("Take a photo of this page with your phone: you cannot see it while the PC restarts.\r\n\r\n");
     for (i, s) in steps.iter().enumerate() {
@@ -111,6 +159,7 @@ pub fn next(pc: &Pc, package: Package, stick: bool, letter: char) -> String {
     }
     let back = if stick { "without the stick" } else { "without the boot menu" };
     let end = if pc.old_way() && package == Package::Secure { "" } else { &format!("Restart {back} and the PC is as before. ") };
-    text += &format!("It stays on until you restart. {end}These steps are also on {letter}: in READ ME FIRST.txt.");
+    let setting = if amd == Some(State::On) { "AMD's setting stays on until you click \"Turn it off\" in this setup. " } else { "" };
+    text += &format!("The window stays until you restart. {end}{setting}These steps are also on {letter}: in READ ME FIRST.txt.");
     text
 }

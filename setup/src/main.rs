@@ -7,7 +7,7 @@ use setup::package::Package;
 use setup::pc::Pc;
 use setup::targets::{Action, RULES, Target, targets};
 use setup::win::*;
-use setup::{disks, steps, work};
+use setup::{amd, disks, steps, work};
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 
@@ -49,6 +49,8 @@ const HEAD1: usize = 20;
 const HEAD2: usize = 21;
 const HEAD3: usize = 22;
 const TEXT: usize = 23;
+const AMD: usize = 24;
+const SWITCH: usize = 25;
 
 const WIDTH: i32 = 620;
 const HEIGHT: i32 = 560;
@@ -61,6 +63,15 @@ const HINT_TEXT: &str = "Plug in a USB stick and it shows up here by itself. Nev
 struct Found {
     pc: Pc,
     targets: Vec<Target>,
+    /// The AMD cards that need a setting in Windows.
+    amd: Vec<amd::Card>,
+}
+
+/// What the work left behind: where, which version, on what.
+struct Made {
+    letter: char,
+    package: Package,
+    stick: bool,
 }
 
 #[derive(Default)]
@@ -155,7 +166,8 @@ fn main() {
         #[cfg(debug_assertions)]
         if std::env::args().any(|a| a == "--last-page") {
             let pc = Pc { uefi: Some(false), secure_boot: false, old_disk: true, encrypted: true, maker: "Gigabyte".into() };
-            finished(Ok(steps::next(&pc, Package::Secure, true, 'E')));
+            app(|a| *a.found.borrow_mut() = Some(Found { pc, targets: Vec::new(), amd: cards() }));
+            finished(Ok(Made { letter: 'E', package: Package::Secure, stick: true }));
         }
 
         let mut m: MSG = std::mem::zeroed();
@@ -169,12 +181,15 @@ fn main() {
 }
 
 unsafe fn make_controls(instance: HANDLE) {
-    let list: [(usize, &str, &str, u32, u32); 14] = [
+    let list: [(usize, &str, &str, u32, u32); 16] = [
         (HEAD1, "STATIC", "1.  Your PC", 0, 0),
         (ABOUT, "STATIC", "Looking at this PC...", 0x80, 0),
         // Automatic radio buttons, one group.
         (PLAIN, "BUTTON", "Plain version: Secure Boot off", 9 | TAB | GROUP, 0),
         (SECURE, "BUTTON", "Secure Boot version: Secure Boot on", 9, 0),
+        // Only with an AMD card that needs a setting in Windows.
+        (AMD, "STATIC", "", 0x80 | GROUP, 0),
+        (SWITCH, "BUTTON", "Turn it on", TAB, 0),
         (HEAD2, "STATIC", "2.  Where should it go?", GROUP, 0),
         (AGAIN, "BUTTON", "Look again", TAB, 0),
         // Drawn by `draw_row`, with a text for screen readers; scrolls; tells when a row is picked.
@@ -209,6 +224,9 @@ unsafe fn make_controls(instance: HANDLE) {
     show(BAR, false);
     show(TEXT, false);
     enable(MAKE, false);
+    for id in [AMD, SWITCH] {
+        show(id, false);
+    }
     for id in [PLAIN, SECURE] {
         enable(id, false);
     }
@@ -227,14 +245,18 @@ fn place_controls() {
         let fonts = app(|a| a.fonts.get());
         let done = app(|a| a.done.get());
         let (left, wide_) = (20, WIDTH - 40);
-        let places: [(usize, i32, i32, i32, i32); 14] = [
+        // The line about an AMD card takes the place of one row of the list.
+        let amd = if app(|a| a.found.borrow().as_ref().is_some_and(|f| !f.amd.is_empty())) { ROW } else { 0 };
+        let places: [(usize, i32, i32, i32, i32); 16] = [
             (HEAD1, left, BAND + 12, wide_, 22),
             (ABOUT, left, BAND + 36, wide_, 54),
             (PLAIN, left, BAND + 92, 250, 22),
             (SECURE, left + 260, BAND + 92, 300, 22),
-            (HEAD2, left, BAND + 126, 400, 22),
-            (AGAIN, WIDTH - 20 - 100, BAND + 122, 100, 26),
-            (LIST, left, BAND + 152, wide_, 4 * ROW + 4),
+            (AMD, left, BAND + 124, wide_ - 116, 36),
+            (SWITCH, WIDTH - 20 - 100, BAND + 126, 100, 26),
+            (HEAD2, left, BAND + 126 + amd, 400, 22),
+            (AGAIN, WIDTH - 20 - 100, BAND + 122 + amd, 100, 26),
+            (LIST, left, BAND + 152 + amd, wide_, 4 * ROW + 4 - amd),
             (HINT, left, BAND + 346, wide_, 36),
             (HEAD3, left, BAND + 390, wide_, 22),
             (STATUS, left, BAND + 414, 350, 52),
@@ -272,7 +294,7 @@ fn look() {
     let h = window() as isize;
     std::thread::spawn(move || {
         let disks = disks::disks();
-        let found = Box::new(Found { pc: Pc::read(&disks), targets: targets(&disks, &RULES) });
+        let found = Box::new(Found { pc: Pc::read(&disks), targets: targets(&disks, &RULES), amd: cards() });
         unsafe { PostMessageW(h as HWND, FOUND, 0, Box::into_raw(found) as isize) };
     });
 }
@@ -296,7 +318,8 @@ fn found(new: Found) {
     }
     let rows: Vec<String> = new.targets.iter().map(|t| format!("{}. {}", t.title, t.detail)).collect();
     let again = picked.and_then(|p| new.targets.iter().position(|t| *t == p));
-    app(|a| *a.found.borrow_mut() = Some(new));
+    let before = app(|a| a.found.borrow_mut().replace(new)).is_some_and(|f| !f.amd.is_empty());
+    show_amd(before);
     if !same || rows.is_empty() {
         send(LIST, 0x184, 0, 0);
         for r in &rows {
@@ -308,6 +331,70 @@ fn found(new: Found) {
     }
     say(HINT, &if rows.is_empty() { format!("Nothing to put it on yet. {HINT_TEXT}") } else { HINT_TEXT.into() });
     selected();
+}
+
+/// Where Windows keeps the settings: in a test build with `--amd` a file of its own, with a made-up
+/// card in it.
+fn registry() -> isize {
+    #[cfg(debug_assertions)]
+    if std::env::args().any(|a| a.starts_with("--amd")) {
+        static OWN: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+        return *OWN.get_or_init(|| private_registry("window"));
+    }
+    LOCAL_MACHINE
+}
+
+fn cards() -> Vec<amd::Card> {
+    #[cfg(debug_assertions)]
+    if registry() != LOCAL_MACHINE {
+        let driver = if std::env::args().any(|a| a == "--amd-no-driver") { r"PCI\CC_0300" } else { r"PCI\VEN_1002&DEV_67DF&REV_E7" };
+        return vec![amd::made_up(registry(), "0001", 0x67df, "Radeon RX 580 Series", driver)];
+    }
+    amd::cards()
+}
+
+/// The names of the AMD cards that need the setting, and how it is.
+fn amd_now() -> Option<(String, amd::State)> {
+    app(|a| a.found.borrow().as_ref().and_then(|f| Some((amd::names(&f.amd), amd::state(&f.amd)?))))
+}
+
+/// The line about them; `before`: it was there already.
+fn show_amd(before: bool) {
+    let now = amd_now();
+    if before != now.is_some() {
+        place_controls();
+    }
+    for id in [AMD, SWITCH] {
+        show(id, now.is_some());
+    }
+    if let Some((names, state)) = now {
+        let (line, button) = steps::amd(&names, state);
+        say(AMD, &line);
+        say(SWITCH, button);
+        enable(SWITCH, state != amd::State::NoDriver);
+    }
+}
+
+/// Asks, then turns AMD's setting on or off. The new state is in `found` afterwards.
+fn switch_amd(names: &str, on: bool) {
+    if registry() == LOCAL_MACHINE && !elevated() {
+        ask("Start this setup as administrator: without it, Windows does not let it change AMD's setting.", 0x30);
+        return;
+    }
+    if ask(&steps::amd_question(names, on), 4 | 0x100 | 0x20) != 6 {
+        return;
+    }
+    let cards_now = cards();
+    let result = amd::switch(registry(), &cards_now, on);
+    app(|a| {
+        if let Some(f) = a.found.borrow_mut().as_mut() {
+            f.amd = cards();
+        }
+    });
+    match result {
+        Ok(()) => ask(steps::amd_done(on), 0x40),
+        Err(e) => ask(&format!("It did not work.\n\n{e}"), 0x10),
+    };
 }
 
 fn picked() -> Option<Target> {
@@ -351,7 +438,7 @@ fn make() {
     }
     let package = package();
     app(|a| a.working.set(true));
-    for id in [MAKE, CLOSE, LIST, AGAIN, PLAIN, SECURE] {
+    for id in [MAKE, CLOSE, LIST, AGAIN, PLAIN, SECURE, SWITCH] {
         enable(id, false);
     }
     show(BAR, true);
@@ -362,12 +449,12 @@ fn make() {
             unsafe { PostMessageW(h as HWND, PROGRESS, part as usize, text as isize) };
         };
         let result = work::run(&target, package, pc.old_way(), &RULES, &mut tell);
-        let result = Box::new(result.map(|letter| steps::next(&pc, package, target.stick, letter)));
+        let result = Box::new(result.map(|letter| Made { letter, package, stick: target.stick }));
         unsafe { PostMessageW(h as HWND, FINISHED, 0, Box::into_raw(result) as isize) };
     });
 }
 
-fn finished(result: Result<String, String>) {
+fn finished(result: Result<Made, String>) {
     app(|a| a.working.set(false));
     show(BAR, false);
     enable(CLOSE, true);
@@ -376,13 +463,21 @@ fn finished(result: Result<String, String>) {
             for id in [LIST, AGAIN, PLAIN, SECURE] {
                 enable(id, true);
             }
+            show_amd(amd_now().is_some());
             say(STATUS, "It did not work.");
             ask(&format!("It did not work.\n\n{e}"), 0x10);
             look();
         }
-        Ok(text) => {
+        Ok(made) => {
             app(|a| a.done.set(true));
-            for id in [ABOUT, PLAIN, SECURE, HEAD2, AGAIN, LIST, HINT, HEAD3, STATUS, MAKE] {
+            // The other half for these cards: without it, the window would be there for nothing.
+            if let Some((names, amd::State::Off)) = amd_now() {
+                say(STATUS, "It is ready. One more thing, for your AMD card.");
+                switch_amd(&names, true);
+            }
+            let Some(pc) = app(|a| a.found.borrow().as_ref().map(|f| f.pc.clone())) else { return };
+            let text = steps::next(&pc, made.package, made.stick, made.letter, amd_now().map(|n| n.1));
+            for id in [ABOUT, PLAIN, SECURE, AMD, SWITCH, HEAD2, AGAIN, LIST, HINT, HEAD3, STATUS, MAKE] {
                 show(id, false);
             }
             say(HEAD1, "Done. What to do now:");
@@ -470,6 +565,12 @@ unsafe extern "system" fn procedure(h: HWND, message: u32, w: WPARAM, l: LPARAM)
                     PostMessageW(h, WM_CLOSE, 0, 0);
                 }
                 (AGAIN, 0) => look(),
+                (SWITCH, 0) => {
+                    if let Some((names, state)) = amd_now() {
+                        switch_amd(&names, state == amd::State::Off);
+                        show_amd(true);
+                    }
+                }
                 (PLAIN | SECURE, 0) => app(|a| a.chosen.set(true)),
                 (LIST, 1) => selected(),
                 _ => (),
@@ -493,7 +594,7 @@ unsafe extern "system" fn procedure(h: HWND, message: u32, w: WPARAM, l: LPARAM)
                 say(STATUS, &Box::from_raw(l as *mut String));
                 send(BAR, 0x402, w, 0);
             }
-            FINISHED => finished(*Box::from_raw(l as *mut Result<String, String>)),
+            FINISHED => finished(*Box::from_raw(l as *mut Result<Made, String>)),
             WM_CLOSE => {
                 if app(|a| a.working.get()) {
                     ask("It is still working. Please wait until it is done.", 0x40);

@@ -157,9 +157,12 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
                         Size(o.give),
                         o.at
                     );
+                    if o.card.sleeps_with_1_gb() {
+                        let _ = writeln!(Both(&mut out, &mut screen), "It says it takes 1 GB at most, and gets no more: with more, such an RX 5600 XT does not wake from sleep in Windows.");
+                    }
                 }
                 if p.cards().iter().any(|o| o.card.kind.needs_setting()) {
-                    let _ = writeln!(Both(&mut out, &mut screen), "AMD's Windows driver uses it on this card only after a setting in Windows: see the project's page.");
+                    let _ = writeln!(Both(&mut out, &mut screen), "AMD's Windows driver uses it on this card only after a setting in Windows: Scorpion's Rebar Setup turns it on.");
                 }
                 screen.paint(YELLOW);
                 for (name, why) in p.alone() {

@@ -5,6 +5,8 @@ use crate::package::Package;
 use crate::pc::Pc;
 use crate::steps;
 use crate::targets::*;
+use crate::win::{Key, Value, failing_write, private_registry};
+use crate::{amd, amd::State};
 
 fn volume(letter: char, fs: &str, contents: Contents) -> Volume {
     Volume { letter, label: String::new(), fs: fs.into(), free: 100 * GB, in_use: false, encrypted: Some(false), asleep: false, contents }
@@ -394,19 +396,229 @@ fn copying_changes_only_our_files() {
 fn the_next_steps_fit_the_pc() {
     let pc = |uefi, secure_boot, old_disk, encrypted, maker: &str| Pc { uefi: Some(uefi), secure_boot, old_disk, encrypted, maker: maker.into() };
     let new = pc(true, false, false, false, "ASUSTeK COMPUTER INC.");
-    let t = steps::next(&new, Package::Plain, true, 'E');
+    let t = steps::next(&new, Package::Plain, true, 'E', None);
     assert!(t.contains("Scorpions-Rebar-Games.exe on the stick"));
     assert!(t.contains("press F8") && t.contains("Secure Boot stays off") && !t.contains("CSM") && !t.contains("Enroll"));
-    let t = steps::next(&new, Package::Secure, true, 'E');
+    let t = steps::next(&new, Package::Secure, true, 'E', None);
     assert!(t.contains("Turn Secure Boot ON") && t.contains("Enroll key from disk") && t.contains("d6 a7 e5 2c"));
     let old = pc(false, false, true, true, "Gigabyte Technology Co., Ltd.");
     assert!(old.old_way() && !new.old_way());
     assert!(pc(true, true, true, false, "").old_way(), "started through such a stick already");
-    let t = steps::next(&old, Package::Plain, false, 'D');
+    let t = steps::next(&old, Package::Plain, false, 'D', None);
     assert!(t.contains("Scorpions-Rebar-Games.exe on D:."));
     assert!(t.contains("F12") && t.contains("Leave CSM as it is") && t.contains("recovery key") && t.contains("Not every BIOS"));
-    let t = steps::next(&old, Package::Secure, true, 'D');
+    let t = steps::next(&old, Package::Secure, true, 'D', None);
     assert!(t.contains("Turn CSM OFF") && !t.contains("the PC is as before"), "with CSM off it is not");
     assert_eq!(pc(true, false, false, false, "HP").menu_key(), Some("F9"));
     assert_eq!(pc(true, false, false, false, "Someone").menu_key(), None);
+}
+
+// AMD's setting. A registry in a file of its own: Windows' own is never touched.
+
+const RX_580: &str = r"PCI\VEN_1002&DEV_67DF&REV_E7";
+const DRIVERS: &str = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+
+/// A registry with an RX 580 at 0001, an older card's left-over key at 0000, and a value of the
+/// driver's own in both.
+fn registry(name: &str) -> (isize, amd::Card) {
+    let root = private_registry(&format!("amd-{name}"));
+    amd::made_up(root, "0000", 0x6798, "Old card", r"pci\ven_1002&dev_6798");
+    let card = amd::made_up(root, "0001", 0x67df, "Radeon RX 580 Series", RX_580);
+    for n in ["0000", "0001"] {
+        driver(root, n).set("KMD_Other", &Value::number(7)).unwrap();
+    }
+    (root, card)
+}
+
+fn driver(root: isize, number: &str) -> Key {
+    Key::open(root, &format!("{DRIVERS}\\{number}"), true).unwrap()
+}
+
+/// The three values as they are.
+fn three(root: isize, number: &str) -> Vec<Option<Value>> {
+    amd::NAMES.iter().map(|n| driver(root, number).get(n).unwrap()).collect()
+}
+
+/// The card, looked at again.
+fn again(root: isize, c: &amd::Card) -> amd::Card {
+    amd::card(root, &c.name, &c.id, &c.key)
+}
+
+fn set(root: isize, values: &[Option<Value>]) {
+    for (n, v) in amd::NAMES.iter().zip(values) {
+        match v {
+            Some(v) => driver(root, "0001").set(n, v).unwrap(),
+            None => driver(root, "0001").remove(n).unwrap(),
+        }
+    }
+}
+
+/// What the values can be before: nothing, a driver's own zero, a text, one of them on already.
+fn befores() -> [Vec<Option<Value>>; 4] {
+    let one = || Some(Value::number(1));
+    let text = Some(Value { kind: 1, data: vec![b'x', 0, 0, 0] });
+    [vec![None, None, None], vec![Some(Value::number(0)), text, None], vec![one(), None, None], vec![None, one(), one()]]
+}
+
+#[test]
+fn amds_setting_goes_on_and_back_to_what_was_there() {
+    let (root, card) = registry("on-and-off");
+    let on = vec![Some(Value::number(1)); 3];
+    assert_eq!((card.state, card.name.as_str()), (State::Off, "Radeon RX 580 Series"));
+    for before in befores() {
+        set(root, &before);
+        amd::switch(root, &[again(root, &card)], true).unwrap();
+        assert_eq!((three(root, "0001"), again(root, &card).state), (on.clone(), State::On));
+        // Once more changes nothing, nor what is remembered.
+        amd::turn_on(root, &card).unwrap();
+        amd::switch(root, &[again(root, &card)], false).unwrap();
+        assert_eq!((three(root, "0001"), again(root, &card).state), (before, State::Off));
+        // Nothing of ours is left, the other card's key and the driver's own values are as they were.
+        assert_eq!(Key::open(root, r"SOFTWARE\Scorpions Rebar", false).err(), Some(2));
+        assert_eq!(three(root, "0000"), vec![None; 3]);
+        for n in ["0000", "0001"] {
+            assert_eq!(driver(root, n).get("KMD_Other"), Ok(Some(Value::number(7))));
+        }
+    }
+    // Set by hand before: it shows as on, and off takes the values away.
+    set(root, &on);
+    let by_hand = again(root, &card);
+    assert_eq!(by_hand.state, State::On);
+    amd::turn_off(root, &by_hand).unwrap();
+    assert_eq!(three(root, "0001"), vec![None; 3]);
+}
+
+#[test]
+fn amds_setting_survives_a_try_cut_short_and_a_new_driver() {
+    let (root, card) = registry("cut-short");
+    let before = befores()[1].clone();
+    set(root, &before);
+    amd::turn_on(root, &card).unwrap();
+    // As if the PC had gone off after the first value.
+    let mut half = before.clone();
+    half[0] = Some(Value::number(1));
+    set(root, &half);
+    assert_eq!(again(root, &card).state, State::Off);
+    amd::turn_on(root, &card).unwrap();
+    // A new driver takes the values away, and brings one of its own.
+    let fresh = vec![None, Some(Value::number(0)), None];
+    set(root, &fresh);
+    amd::turn_on(root, &card).unwrap();
+    amd::turn_off(root, &card).unwrap();
+    assert_eq!(three(root, "0001"), fresh);
+    set(root, &before);
+    amd::turn_on(root, &card).unwrap();
+    set(root, &half);
+    amd::turn_on(root, &card).unwrap();
+    amd::turn_off(root, &card).unwrap();
+    assert_eq!(three(root, "0001"), before, "the first value's 1 was this program's own");
+}
+
+#[test]
+fn amds_setting_stays_whole_when_a_write_fails() {
+    let (root, card) = registry("fails");
+    for before in befores() {
+        for on in [true, false] {
+            let mut failed = 0;
+            for n in 0.. {
+                set(root, &before);
+                if !on {
+                    amd::turn_on(root, &card).unwrap();
+                }
+                let was = three(root, "0001");
+                failing_write(Some(n));
+                let r = if on { amd::turn_on(root, &card) } else { amd::turn_off(root, &card) };
+                let all_done = failing_write(None);
+                if all_done {
+                    r.unwrap();
+                    break;
+                }
+                assert!(r.is_err(), "write {n} failed and nobody said so");
+                assert_eq!(three(root, "0001"), was, "write {n}");
+                failed += 1;
+                // It works the next time, and what was there is still known.
+                if on {
+                    amd::turn_on(root, &card).unwrap();
+                }
+                amd::turn_off(root, &card).unwrap();
+                assert_eq!(three(root, "0001"), before, "after write {n}");
+            }
+            assert!(failed >= 4, "{failed}");
+        }
+    }
+}
+
+#[test]
+fn amds_setting_only_goes_to_the_right_card() {
+    let (root, card) = registry("right-card");
+    // Windows' own stand-in driver; another card's key; no key; one from somewhere else.
+    let none = amd::made_up(root, "0002", 0x687f, "Microsoft Basic Display Adapter", r"PCI\CC_0300");
+    let with = |key: &str| amd::Card { key: key.into(), ..card.clone() };
+    let (class, display) = DRIVERS.rsplit_once('\\').unwrap();
+    // Keys that say they are for this card, but not where a display driver's key is.
+    for path in [format!("{DRIVERS}\\0001\\x"), format!("{class}\\{{4d36e972-e325-11ce-bfc1-08002be10318}}\\0001")] {
+        let its = driver(root, "0001").get("MatchingDeviceId").unwrap().unwrap();
+        Key::create(root, &path).unwrap().set("MatchingDeviceId", &its).unwrap();
+    }
+    let others = [format!("{display}\\0000"), format!("{display}\\0009"), String::new(), display.into(), format!("{display}\\0001\\x"), r"{4d36e972-e325-11ce-bfc1-08002be10318}\0001".into()];
+    for c in others.iter().map(|k| with(k)).chain([none.clone()]) {
+        assert_eq!(again(root, &c).state, State::NoDriver, "{}", c.key);
+        assert!(amd::turn_on(root, &c).is_err() && amd::turn_off(root, &c).is_err(), "{}", c.key);
+    }
+    for n in ["0000", "0001", "0002"] {
+        assert_eq!(three(root, n), vec![None; 3], "{n}");
+    }
+    assert!(none.name.starts_with("AMD card"), "not the stand-in's name: {}", none.name);
+    assert!(Key::open(root, r"SOFTWARE\Scorpions Rebar", false).is_err());
+    // Two cards: what is left to do comes first; only the one that can be set is.
+    let vega = amd::made_up(root, "0003", 0x687f, "Radeon RX Vega", r"pci\ven_1002&dev_687f&subsys_0b361002");
+    let both = [card.clone(), vega.clone(), none.clone()];
+    let before = befores()[1].clone();
+    set(root, &before);
+    assert_eq!((amd::state(&both), amd::state(&[]), amd::state(&[none])), (Some(State::Off), None, Some(State::NoDriver)));
+    amd::switch(root, &both, true).unwrap();
+    assert_eq!((again(root, &card).state, again(root, &vega).state), (State::On, State::On));
+    assert_eq!(amd::names(&both[..2]), "Radeon RX 580 Series and Radeon RX Vega");
+    amd::turn_off(root, &vega).unwrap();
+    assert_eq!((again(root, &card).state, again(root, &vega).state), (State::On, State::Off), "each has a note of its own");
+    assert_eq!(three(root, "0003"), vec![None; 3]);
+    amd::turn_off(root, &card).unwrap();
+    assert_eq!(three(root, "0001"), before);
+}
+
+/// The cards that need it are the ones the program on the stick calls Polaris and Vega.
+#[test]
+fn the_cards_that_need_amds_setting() {
+    let mut known = std::collections::BTreeSet::new();
+    let source = include_str!("../../src/card.rs");
+    for line in source.lines().map(str::trim).filter(|l| l.starts_with("0x") && (l.ends_with(", Polaris),") || l.ends_with(", Vega),"))) {
+        for range in line.split(" => ").next().unwrap().split(" | ") {
+            let n = |t: &str| u16::from_str_radix(t.trim_start_matches("0x"), 16).unwrap();
+            let (from, to) = range.split_once("..=").unwrap_or((range, range));
+            known.extend(n(from)..=n(to));
+        }
+    }
+    assert!(known.len() > 100);
+    for d in 0..=u16::MAX {
+        assert_eq!(amd::needs(d), known.contains(&d), "{d:#x}");
+    }
+    assert_eq!(amd::device_of(r"pci\ven_1002&dev_67df&SUBSYS_1"), Some(0x67df));
+    for other in [r"PCI\VEN_10DE&DEV_1E89&SUBSYS_1", r"PCI\VEN_1002&DEV_67", r"ROOT\DISPLAY\0000", ""] {
+        assert_eq!(amd::device_of(other), None);
+    }
+}
+
+#[test]
+fn the_next_steps_fit_an_amd_card() {
+    let pc = Pc { uefi: Some(true), secure_boot: false, old_disk: false, encrypted: false, maker: String::new() };
+    let next = |amd| steps::next(&pc, Package::Plain, true, 'E', amd);
+    assert!(next(None).contains("With an AMD card: see") && !next(None).contains("AMD's setting"));
+    let on = next(Some(State::On));
+    assert!(on.contains("AMD's setting in Windows is on") && on.contains("stays on until you click \"Turn it off\"") && !on.contains("NVIDIA"));
+    for (state, says) in [(State::Off, "is still off"), (State::NoDriver, "Install AMD's driver")] {
+        let t = next(Some(state));
+        assert!(t.contains(says) && t.contains("\"Turn it on\"") && !t.contains("stays on until"), "{t}");
+    }
+    // The button's words are the ones the texts speak of.
+    assert_eq!([State::Off, State::On].map(|s| steps::amd("X", s).1), ["Turn it on", "Turn it off"]);
 }

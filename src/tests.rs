@@ -2779,10 +2779,25 @@ fn every_amd_card_on_every_board_gets_its_window() {
 
 #[test]
 fn an_amd_card_gets_only_a_size_it_lists() {
-    // Some RX 5600 XT list 1 GB at most, though they have 6: 1 GB.
-    let (_, after, _) = boot(amd_pc(Board::RyzenHigh, (0x731f, "RX 5600 XT", 6144, 10, 0)));
-    clean(&after);
-    assert_eq!(after.bar1_size(), 1 << 30, "{}", after.text);
+    // Some RX 5600 XT list 1 GB at most, though they have 6: 1 GB on every board, as with more they do
+    // not wake from sleep; also when it does not say its memory. The screen and the report say why.
+    let why = "does not wake from sleep";
+    for board in BOARDS {
+        for lies in [false, true] {
+            let mut m = amd_pc(board, (0x731f, "RX 5600 XT", 6144, 10, 0));
+            m.register_lies = lies;
+            let (_, after, _) = boot(m);
+            clean(&after);
+            assert_eq!(after.bar1_size(), 1 << 30, "{board:?}: {}", after.text);
+            assert!(shown(&after).contains(why) && report(&after).contains(why), "{board:?}: {}", after.text);
+        }
+    }
+    // One that lists all of its sizes gets them, and so does its sister, the RX 5700 XT.
+    for card in [AMD[9], AMD[10]] {
+        let (_, after, _) = boot(amd_pc(Board::RyzenHigh, card));
+        clean(&after);
+        assert!(after.bar1_size() == 8 << 30 && !shown(&after).contains(why), "{}: {}", card.1, after.text);
+    }
     // It does not say its memory: the biggest it lists, but not 4 GB on an RX 500.
     for (card, gb) in [(AMD[0], 8), (AMD[1], 2), (AMD[11], 4), (AMD[16], 32)] {
         let mut m = amd_pc(Board::Intel, card);

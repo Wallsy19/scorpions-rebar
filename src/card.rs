@@ -241,6 +241,13 @@ impl Card {
         self.kind == Kind::Strap || Card::lists(Some(self.sizes), give)
     }
 
+    /// Some RX 5600 XT list 1 GB at most, though they have 6 (Linux, `pci_rebar_get_possible_sizes`).
+    /// Linux gives them 8 GB all the same; Windows then does not wake from sleep, and with 1 GB it does
+    /// (ReBarUEFI's users found it). So they get what they list, and the screen says why.
+    pub fn sleeps_with_1_gb(&self) -> bool {
+        (self.gpu.vendor, self.gpu.device) == (AMD, 0x731f) && self.sizes >> 4 == 0x700
+    }
+
     /// Whether the size is offered, with the override armed for it or without it.
     pub fn lists(sizes: Option<u32>, give: u32) -> bool {
         sizes.is_some_and(|s| give < 28 && s >> (give + 4) & 1 == 1)

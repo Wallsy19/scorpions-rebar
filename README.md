@@ -16,9 +16,11 @@ What you get:
   starts. It stays open for everything until you restart.
 - **Easy to use in Windows.** With an NVIDIA card, NVIDIA's driver uses the window for the games on
   its own list. The stick brings [a window for your games](#choose-your-games) that turns it on for
-  all of them with one click, and finds the best setting for a game.
-- **Nothing to undo.** Restart without the stick and the PC is as before. Only the NVIDIA settings you
-  changed in that window stay, until you click *Undo everything* there.
+  all of them with one click, and finds the best setting for a game. With an older AMD card, the
+  setup turns on [the setting AMD's driver needs](#amd-cards).
+- **Little to undo.** Restart without the stick and the PC is as before. Only the settings of the
+  graphics driver that you changed stay: NVIDIA's until you click *Undo everything* in that window,
+  AMD's until you click *Turn it off* in the setup.
 - **Careful.** It only touches a card whose registers it knows, checks that the card really answers
   before it starts Windows or Linux, and puts everything back if anything is off.
 - **Secure Boot off or on.** The plain stick needs Secure Boot off; a second stick starts through
@@ -123,6 +125,8 @@ Windows 10 and 11. Nothing to format, unpack or type:
 2. It looks at your PC and picks the right version: with Secure Boot on, or off. If Windows was
    installed [the old way](#windows-installed-the-old-way), it adds Windows' start files as well.
 3. Pick where it should go and press **Make it**. It then says what to do next on your PC.
+4. With an RX 400, RX 500, RX Vega or Radeon VII it asks one thing more: whether to turn on
+   [the setting AMD's driver needs](#amd-cards). Click **Yes**.
 
 | You can pick | What happens to it |
 |---|---|
@@ -177,19 +181,41 @@ rather than the one it has.
 
 - **RX 5000 and newer:** AMD's Windows driver should use the window by itself. *AMD Software* calls it
   *Smart Access Memory*.
-- **RX 400, RX 500, RX Vega and Radeon VII:** AMD's Windows driver leaves the window unused on these,
-  until three values are set in Windows' registry. ReBarUEFI's users found them, and
-  [its page](https://github.com/xCuri0/ReBarUEFI/wiki/Common-issues-(and-fixes)#how-do-i-enable-resizable-bar-on-unsupported-amd-gpus-)
-  has them. AMD does not support this, and a new driver may undo it. This program never changes
-  Windows, so that part is up to you.
-- **4 GB cards of these older series get 2 GB:** with 4, DirectX does not start with AMD's driver.
-- **Some RX 5600 XT** say they take 1 GB at most, and get that.
+- **RX 400, RX 500, RX Vega and Radeon VII:** AMD's Windows driver leaves the window unused on these
+  until a setting is changed. From 1.6.0 on, [the setup](#the-easy-way-the-setup) does it for you:
+  it asks after **Make it**, and has a button for it beside your card's name. Have AMD's driver
+  installed first, and restart afterwards. [What it changes](#amds-setting) is below.
+- **4 GB cards of these older series get 2 GB:** with 4, DirectX does not start with AMD's driver. Some
+  games can have trouble on them even so: then click *Turn it off*.
+- **Some RX 5600 XT** say they take 1 GB at most, though they have 6. They get that 1 GB on purpose:
+  with more, Windows does not wake from sleep on them, as
+  [ReBarUEFI's users found](https://github.com/xCuri0/ReBarUEFI/wiki/Common-issues-(and-fixes)#rx-5600-xt-doesnt-resume-from-sleep-on-windows).
+  Linux's own driver may still give them 8 GB.
 - **Linux:** AMD's own driver can open the window by itself on many boards. Look before you use this.
 - **Scorpion's Rebar Games** is for NVIDIA cards alone.
 
-Is it on? *GPU-Z* shows *Resizable BAR: Enabled*, and its size under *Advanced*. On Linux,
+Is it on? *GPU-Z* shows the window's size under *Advanced*, *Resizable BAR*. That size is what counts:
+on the older cards *GPU-Z* or *AMD Software* may call it off or not supported all the same. On Linux,
 `lspci -vv -d 1002: | grep "Region 0"` shows *size=8G* or so (*size=256M* without it). Do not expect
 much on the older cards: ReBarLab measured 1.5 to 2.6% on its RX 570, too little to be sure of.
+
+### AMD's setting
+
+The setup sets three values to 1 for your card in Windows' registry, the ones
+[ReBarUEFI's users found](https://github.com/xCuri0/ReBarUEFI/wiki/Common-issues-(and-fixes)#how-do-i-enable-resizable-bar-on-unsupported-amd-gpus-):
+`KMD_RebarControlMode`, `KMD_RebarControlSupport` and `KMD_EnableReBarForLegacyASIC`. No file is changed,
+and nothing in the BIOS or on the card.
+
+- **It finds the right place itself.** Windows has a numbered key for every graphics card, also for one
+  that is long gone, so the often copied `0000` can be the wrong one. The setup asks Windows which key is
+  your card's, and checks that it is.
+- **Off again:** start the setup and click **Turn it off**. It noted what was there before, and puts
+  that back.
+- **After a new AMD driver,** look in the setup whether it is still on.
+- **Trouble in Windows afterwards?** Start without the stick, then click **Turn it off**. If the screen
+  stays dark even so, do it in Windows' safe mode.
+- AMD does not support this on these cards, and it has not been tried on a real one with this setup yet:
+  please [tell us](../../issues/new/choose) how it went.
 
 ## Windows installed the old way
 
@@ -357,6 +383,7 @@ Windows' Explorer, and neither does the report on it.
 | *the card itself offers no window bigger than 256 MB* | This card's own firmware has no Resizable BAR. The program never changes the card, so it cannot help here |
 | *Resizable BAR is on already* | Nothing to do: the BIOS gave the card its window |
 | *Card: ...: left alone, ...* | With more than one card: that card keeps its small window, the others get theirs. What follows *left alone* says why, as in the lines above |
+| Older AMD card: the window is there, but AMD's driver does not use it | Start the setup and look beside your card's name: is AMD's setting on? See [AMD cards](#amd-cards) |
 | The card shows *Code 12* or *Code 43* in Device Manager, or `nvidia-smi` finds no card on Linux | Restart without the stick, and please send the report |
 
 After a try that ended badly it waits for a key the next time, so a forgotten stick does no harm.
@@ -427,8 +454,9 @@ cargo build --release
 ```
 
 The result is `setup\target\release\scorpions-rebar-setup.exe`. `cargo test` tries its rules on
-made-up drives. [`setup/examples/virtual_disk.rs`](setup/examples/virtual_disk.rs) does the real work
-on a virtual disk, as administrator. Its icon is made by [`logo/icon.py`](logo/icon.py).
+made-up drives, and AMD's setting on a made-up card in a registry file of its own.
+[`setup/examples/virtual_disk.rs`](setup/examples/virtual_disk.rs) does the real work on a virtual disk,
+as administrator. Its icon is made by [`logo/icon.py`](logo/icon.py).
 
 The window for the games is a project of its own in [`games`](games), and needs nothing built first:
 
@@ -454,7 +482,8 @@ This stands on what others found out. No code of theirs is used in the program.
 - [ReBarLab](https://github.com/eduhd2412/ReBarLab) by eduhd2412 (MIT) showed on an RX 570 that an AMD
   card takes its window from a USB stick, that some old BIOSes hide the card's registers, and which
   addresses Windows takes on such a board.
-- ReBarUEFI's users found what AMD's Windows driver needs on RX 400, RX 500 and Vega.
+- ReBarUEFI's users found what AMD's Windows driver needs on RX 400, RX 500 and Vega, and why some
+  RX 5600 XT should keep to 1 GB.
 - Linux's [amdgpu](https://docs.kernel.org/gpu/amdgpu/index.html) driver shows where AMD's cards say how
   much memory they have.
 - [NVIDIA Profile Inspector](https://github.com/Orbmu2k/nvidiaProfileInspector) (MIT) lists the

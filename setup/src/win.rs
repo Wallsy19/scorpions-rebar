@@ -105,6 +105,18 @@ unsafe extern "system" {
 #[link(name = "advapi32")]
 unsafe extern "system" {
     pub fn RegGetValueW(key: isize, sub: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, len: *mut u32) -> i32;
+    fn RegOpenKeyExW(key: isize, sub: *const u16, options: u32, access: u32, out: *mut isize) -> i32;
+    fn RegCreateKeyExW(key: isize, sub: *const u16, zero: u32, class: *const u16, options: u32, access: u32, sa: *const c_void, out: *mut isize, what: *mut u32) -> i32;
+    fn RegQueryValueExW(key: isize, name: *const u16, zero: *const u32, kind: *mut u32, data: *mut u8, len: *mut u32) -> i32;
+    fn RegSetValueExW(key: isize, name: *const u16, zero: u32, kind: u32, data: *const u8, len: u32) -> i32;
+    fn RegDeleteValueW(key: isize, name: *const u16) -> i32;
+    fn RegDeleteKeyExW(key: isize, sub: *const u16, access: u32, zero: u32) -> i32;
+    fn RegQueryInfoKeyW(
+        key: isize, class: *mut u16, class_len: *mut u32, zero: *const u32, keys: *mut u32, longest_key: *mut u32, longest_class: *mut u32,
+        values: *mut u32, longest_name: *mut u32, longest_value: *mut u32, security: *mut u32, time: *mut u64,
+    ) -> i32;
+    fn RegFlushKey(key: isize) -> i32;
+    fn RegCloseKey(key: isize) -> i32;
     pub fn OpenProcessToken(p: HANDLE, access: u32, token: *mut HANDLE) -> BOOL;
     pub fn GetTokenInformation(token: HANDLE, class: u32, out: *mut c_void, len: u32, need: *mut u32) -> BOOL;
 }
@@ -226,7 +238,7 @@ impl Drop for Open {
     }
 }
 
-const LOCAL_MACHINE: isize = 0x8000_0002u32 as i32 as isize;
+pub const LOCAL_MACHINE: isize = 0x8000_0002u32 as i32 as isize;
 
 pub fn registry_number(key: &str, value: &str) -> Option<u32> {
     let (mut data, mut len) = (0u32, 4u32);
@@ -243,6 +255,158 @@ pub fn registry_text(key: &str, value: &str) -> Option<String> {
         RegGetValueW(LOCAL_MACHINE, wide(key).as_ptr(), wide(value).as_ptr(), 0x2, std::ptr::null_mut(), data.as_mut_ptr().cast(), &mut len)
     };
     (r == 0).then(|| narrow(&data))
+}
+
+/// A registry value as it is: its kind and its bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Value {
+    pub kind: u32,
+    pub data: Vec<u8>,
+}
+
+impl Value {
+    pub fn number(n: u32) -> Value {
+        Value { kind: 4, data: n.to_le_bytes().into() }
+    }
+
+    /// A text value's text; nothing for another kind.
+    pub fn text(&self) -> String {
+        let w: Vec<u16> = self.data.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        if self.kind == 1 { narrow(&w) } else { String::new() }
+    }
+}
+
+/// An open registry key, closed at the end. The errors are Windows' numbers.
+pub struct Key(isize);
+
+const GONE: i32 = 2;
+
+impl Key {
+    /// A key that is there already.
+    pub fn open(root: isize, path: &str, write: bool) -> Result<Key, i32> {
+        let mut k = 0;
+        let access = if write { 0x2_0019 | 2 } else { 0x2_0019 };
+        let r = unsafe { RegOpenKeyExW(root, wide(path).as_ptr(), 0, access, &mut k) };
+        if r == 0 { Ok(Key(k)) } else { Err(r) }
+    }
+
+    /// Makes the key if it is not there.
+    pub fn create(root: isize, path: &str) -> Result<Key, i32> {
+        let mut k = 0;
+        let none = std::ptr::null();
+        let r = unsafe { RegCreateKeyExW(root, wide(path).as_ptr(), 0, none, 0, 0x2_0019 | 2, none.cast(), &mut k, std::ptr::null_mut()) };
+        if r == 0 { Ok(Key(k)) } else { Err(r) }
+    }
+
+    pub fn get(&self, name: &str) -> Result<Option<Value>, i32> {
+        let name = wide(name);
+        let (mut kind, mut data, mut len) = (0, vec![0u8; 1024], 1024);
+        loop {
+            match unsafe { RegQueryValueExW(self.0, name.as_ptr(), std::ptr::null(), &mut kind, data.as_mut_ptr(), &mut len) } {
+                0 => {
+                    data.truncate(len as usize);
+                    return Ok(Some(Value { kind, data }));
+                }
+                GONE => return Ok(None),
+                // Longer than that.
+                234 => data.resize(len as usize, 0),
+                e => return Err(e),
+            }
+        }
+    }
+
+    pub fn set(&self, name: &str, v: &Value) -> Result<(), i32> {
+        works()?;
+        done(unsafe { RegSetValueExW(self.0, wide(name).as_ptr(), 0, v.kind, v.data.as_ptr(), v.data.len() as u32) })
+    }
+
+    /// Fine as well if there is no such value.
+    pub fn remove(&self, name: &str) -> Result<(), i32> {
+        works()?;
+        match unsafe { RegDeleteValueW(self.0, wide(name).as_ptr()) } {
+            GONE => Ok(()),
+            r => done(r),
+        }
+    }
+
+    /// Onto the drive now, and not some seconds later.
+    pub fn flush(&self) -> Result<(), i32> {
+        works()?;
+        done(unsafe { RegFlushKey(self.0) })
+    }
+}
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        unsafe { RegCloseKey(self.0) };
+    }
+}
+
+/// In the tests, one write can fail.
+#[cfg(not(test))]
+fn works() -> Result<(), i32> {
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local!(static FAILS: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) });
+
+#[cfg(test)]
+fn works() -> Result<(), i32> {
+    match FAILS.get() {
+        Some(0) => {
+            FAILS.set(None);
+            Err(5)
+        }
+        n => {
+            FAILS.set(n.map(|n| n - 1));
+            Ok(())
+        }
+    }
+}
+
+/// The write after `n` others fails, once. Says whether the one set before has not come to it.
+#[cfg(test)]
+pub fn failing_write(n: Option<u32>) -> bool {
+    FAILS.replace(n).is_some()
+}
+
+fn done(r: i32) -> Result<(), i32> {
+    if r == 0 { Ok(()) } else { Err(r) }
+}
+
+/// A registry in a file of its own, for tests: Windows' own is not touched.
+#[cfg(any(test, debug_assertions))]
+pub fn private_registry(name: &str) -> isize {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegLoadAppKeyW(file: *const u16, out: *mut isize, access: u32, options: u32, zero: u32) -> i32;
+    }
+    let folder = std::env::temp_dir().join("scorpions-rebar-test-registry").join(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("registry.hiv");
+    let mut k = 0;
+    let r = unsafe { RegLoadAppKeyW(wide(file.to_str().unwrap()).as_ptr(), &mut k, 0xf_003f, 0, 0) };
+    assert_eq!(r, 0, "{}", file.display());
+    k
+}
+
+/// Removes a key with its values. Windows refuses if there are keys below it.
+pub fn remove_key(root: isize, path: &str) {
+    unsafe { RegDeleteKeyExW(root, wide(path).as_ptr(), 0, 0) };
+}
+
+/// Removes a key if nothing is in it.
+pub fn remove_empty_key(root: isize, path: &str) {
+    let Ok(k) = Key::open(root, path, false) else { return };
+    let (mut keys, mut values) = (1, 1);
+    let no: *mut u32 = std::ptr::null_mut();
+    let r = unsafe { RegQueryInfoKeyW(k.0, no.cast(), no, no, &mut keys, no, no, &mut values, no, no, no, no.cast()) };
+    drop(k);
+    if (r, keys, values) == (0, 0, 0) {
+        remove_key(root, path);
+    }
 }
 
 /// `C:\Windows\System32`, from Windows itself and not from a variable anyone can set.
