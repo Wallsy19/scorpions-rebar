@@ -2,7 +2,7 @@
 //! registers laid out as they must be. Everything here only reads.
 
 use crate::cpu::mapped;
-use crate::pc::{Dev, Pc, Range, bars, bridge_window, cfg};
+use crate::pc::{Dev, FOUR_GB, Pc, Range, bars, bridge_window, cfg};
 use crate::report::{Hex, Out, Size, mb};
 use crate::uefi::*;
 use core::fmt::Write;
@@ -31,6 +31,19 @@ const MEMORY: u64 = 0x10_0ce0;
 /// and GB20x chip).
 const MEMORY_MB: u64 = 0x11_83a4;
 
+/// Where AMD's cards say how much memory they have, in MB (Linux's amdgpu, `CONFIG_MEMSIZE`), in the
+/// registers behind BAR5: Polaris, and everything after it.
+const MEMORY_POLARIS: u64 = 0x5428;
+const MEMORY_RADEON: u64 = 0x378c;
+/// The BAR of AMD's registers.
+const REGISTERS: u32 = 0x24;
+
+/// The two bridges that AMD's cards from Vega on carry themselves, between the slot and the chip:
+/// the one at the slot, the one at the chip (device ids; the vendor is AMD, under one of its two
+/// numbers). Navi's are the same on all of its cards (Linux, drivers/pci/quirks.c); then Vega 10's
+/// and Vega 20's.
+const ON_CARD: [(u16, u16); 3] = [(0x1478, 0x1479), (0x1470, 0x1471), (0x14a0, 0x14a1)];
+
 /// How a card gets its big window.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -39,6 +52,56 @@ pub enum Kind {
     /// RTX 30 and newer: the capability lists the big sizes itself, where the card's own firmware
     /// has Resizable BAR; a board without the setting just never asks for them.
     Native,
+    /// AMD's RX 400 and 500: the capability lists the big sizes, and the chip sits right in the
+    /// slot. AMD's Windows driver uses the window only after a setting of its own.
+    Polaris,
+    /// AMD's RX Vega and Radeon VII: as Polaris, but behind two bridges on the card.
+    Vega,
+    /// AMD's RX 5000 and newer: behind two bridges as well; AMD's driver uses the window by itself.
+    Navi,
+}
+
+impl Kind {
+    /// The BAR through which the card's memory is seen: where it is in the configuration space, and
+    /// its number. BAR1 on NVIDIA's cards, BAR0 on AMD's.
+    pub fn bar(self) -> (u32, u32) {
+        match self {
+            Kind::Strap | Kind::Native => (0x14, 1),
+            Kind::Polaris | Kind::Vega | Kind::Navi => (0x10, 0),
+        }
+    }
+
+    /// The BAR of the registers where the card says how much memory it has, and where in it.
+    fn memory_at(self) -> (u32, u64) {
+        match self {
+            Kind::Strap => (0x10, MEMORY),
+            Kind::Native => (0x10, MEMORY_MB),
+            Kind::Polaris => (REGISTERS, MEMORY_POLARIS),
+            Kind::Vega | Kind::Navi => (REGISTERS, MEMORY_RADEON),
+        }
+    }
+
+    /// The memory from what that register says.
+    fn memory(self, v: u32) -> Option<u64> {
+        match self {
+            Kind::Strap => memory_of(v),
+            // Some of these cards have garbage in the upper half (amdgpu, `gmc_v8_0_mc_init`).
+            Kind::Polaris if v != u32::MAX && v & 0xffff != 0 => memory_mb_of(v & 0xffff),
+            _ => memory_mb_of(v),
+        }
+    }
+
+    /// Whether AMD's Windows driver leaves the window unused until a setting of its own is changed in
+    /// Windows.
+    pub fn needs_setting(self) -> bool {
+        matches!(self, Kind::Polaris | Kind::Vega)
+    }
+
+    /// Whether AMD's Windows driver breaks with a window of exactly 4 GB: DirectX then does not
+    /// start on the cards it has no Resizable BAR for (ReBarUEFI's users found it); 2 GB works.
+    fn not_4_gb(self) -> bool {
+        matches!(self, Kind::Polaris | Kind::Vega)
+    }
 }
 
 /// A family of cards: its chip and the cards made from it, and how it gets its window.
@@ -48,7 +111,23 @@ pub struct Family {
     pub kind: Kind,
 }
 
-/// A BAR that moves along with BAR1.
+/// A bridge above the card: the slot's, or one of the card's own.
+#[derive(Clone, Copy)]
+pub struct Port {
+    pub dev: Dev,
+    /// Its prefetchable window as the firmware left it, as registers and as a range.
+    pub pref: [u32; 3],
+    pub window: Range,
+}
+
+impl Port {
+    const NONE: Port = Port { dev: Dev::NONE, pref: [0; 3], window: Range { base: 0, limit: 0 } };
+}
+
+/// The slot's bridge and the two a card can carry itself.
+pub const PORTS: usize = 3;
+
+/// A BAR that moves along with the big window's.
 #[derive(Clone, Copy)]
 pub struct Mover {
     pub io: *mut PciIo,
@@ -75,16 +154,19 @@ impl Mover {
 #[derive(Clone, Copy)]
 pub struct Card {
     pub gpu: Dev,
-    pub bridge: Dev,
+    /// The bridges above it, the slot's first.
+    ports: [Port; PORTS],
+    nports: usize,
     pub name: &'static str,
     pub kind: Kind,
     /// `None`: the register made no sense.
     pub memory: Option<u64>,
-    /// Where BAR1's entry of the Resizable BAR capability is: the sizes it lists, its control.
+    /// Where the big window's entry of the Resizable BAR capability is: the sizes it lists, its
+    /// control.
     pub sizes_at: u32,
     pub control_at: u32,
-    /// `SIZE_OVERRIDE` (Turing alone), BAR1's sizes and resize control, the command register and
-    /// BAR1 as the firmware left them.
+    /// `SIZE_OVERRIDE` (Turing alone), the big window's sizes and resize control, the command
+    /// register and the window's BAR as the firmware left them.
     pub stock: u32,
     pub sizes: u32,
     pub control: u32,
@@ -92,8 +174,7 @@ pub struct Card {
     pub lo: u32,
     pub hi: u32,
     pub own_size: u64,
-    /// The bridge's prefetchable window, as registers and as a range.
-    pub pref: [u32; 3],
+    /// The slot's prefetchable window.
     pub window: Range,
     /// The card's other BARs in that window, the largest first.
     pub movers: [Mover; 8],
@@ -103,7 +184,8 @@ pub struct Card {
 impl Card {
     pub const NONE: Card = Card {
         gpu: Dev::NONE,
-        bridge: Dev::NONE,
+        ports: [Port::NONE; PORTS],
+        nports: 0,
         name: "",
         kind: Kind::Strap,
         memory: None,
@@ -116,7 +198,6 @@ impl Card {
         lo: 0,
         hi: 0,
         own_size: 0,
-        pref: [0; 3],
         window: Range { base: 0, limit: 0 },
         movers: [Mover::NONE; 8],
         nmovers: 0,
@@ -130,10 +211,19 @@ impl Card {
         &self.movers[..self.nmovers]
     }
 
+    pub fn ports(&self) -> &[Port] {
+        &self.ports[..self.nports]
+    }
+
+    /// Whether `io` is one of the bridges above the card.
+    pub fn is_port(&self, io: *mut PciIo) -> bool {
+        self.ports().iter().any(|p| p.dev.io == io)
+    }
+
     /// The window to ask for, as a power of two in MB: the first that holds all of the card's
-    /// memory; 8 GB where a Turing card did not say how much it has. An RTX 30 or newer card gets
-    /// only a size its capability lists: the first of them that holds all of its memory, else the
-    /// biggest; the biggest too where it did not say.
+    /// memory; 8 GB where a Turing card did not say how much it has. Every other card gets only a
+    /// size its capability lists: the first of them that holds all of its memory, else the
+    /// biggest; the biggest too where it did not say. 2 GB instead of 4 where AMD's driver needs it.
     pub fn wanted(&self) -> u32 {
         let w = wanted(self.memory);
         if self.kind == Kind::Strap {
@@ -141,7 +231,8 @@ impl Card {
         }
         let listed = |g: &u32| Card::lists(Some(self.sizes), *g);
         let top = (0..=16).rev().find(listed).unwrap_or(0);
-        if self.memory.is_none() { top } else { (w..=16).find(listed).unwrap_or(top) }
+        let first = if self.memory.is_none() { top } else { (w..=16).find(listed).unwrap_or(top) };
+        if first == 12 && self.kind.not_4_gb() { 11 } else { first }
     }
 
     /// Whether the card can be given that size: Turing every size the override arms, the others
@@ -161,10 +252,49 @@ pub fn wanted(memory: Option<u64>) -> u32 {
     mb.next_power_of_two().trailing_zeros().min(16)
 }
 
-/// The family a device id belongs to: Turing, which needs the size register, and the families
-/// after it, which list the big sizes themselves. The ranges are the chips' own, as the PCI ID
-/// database has them; data-centre chips without a screen (GA100, GH100, GB100) are not in it.
-pub fn family(device: u16) -> Option<Family> {
+/// The family a card belongs to, by its vendor and device id.
+pub fn family(vendor: u16, device: u16) -> Option<Family> {
+    match vendor {
+        NVIDIA => geforce(device),
+        AMD => radeon(device),
+        _ => None,
+    }
+}
+
+const NVIDIA: u16 = 0x10de;
+const AMD: u16 = 0x1002;
+
+/// AMD's cards from the RX 400 series on, which all list the big sizes themselves. The ranges are the
+/// chips' own, as the PCI ID database has them; graphics inside a processor is not in it (it has no
+/// memory of its own), nor are chips that only a laptop or a Mac had.
+fn radeon(device: u16) -> Option<Family> {
+    use Kind::{Navi, Polaris, Vega};
+    let (name, kind) = match device {
+        0x67c0..=0x67df | 0x6fdf => ("Polaris 10 (RX 470, 480, 570, 580, 590)", Polaris),
+        0x67e0..=0x67ff => ("Polaris 11 (RX 460, 560, some 550)", Polaris),
+        0x6980..=0x699f => ("Polaris 12 (RX 550, 540)", Polaris),
+        0x6860..=0x687f => ("Vega 10 (RX Vega 56, 64)", Vega),
+        0x66a0..=0x66af => ("Vega 20 (Radeon VII)", Vega),
+        0x7310..=0x731f => ("Navi 10 (RX 5700, 5700 XT, 5600 XT)", Navi),
+        0x7340..=0x734f => ("Navi 14 (RX 5500, 5500 XT)", Navi),
+        0x73a0..=0x73bf => ("Navi 21 (RX 6800, 6800 XT, 6900 XT, 6950 XT)", Navi),
+        0x73c0..=0x73df => ("Navi 22 (RX 6700, 6700 XT, 6750 XT)", Navi),
+        0x73f0 | 0x7480..=0x749f => ("Navi 33 (RX 7600, 7600 XT)", Navi),
+        0x73e0..=0x73ff => ("Navi 23 (RX 6600, 6600 XT, 6650 XT)", Navi),
+        0x7420..=0x743f => ("Navi 24 (RX 6400, 6500 XT)", Navi),
+        0x7440..=0x745f => ("Navi 31 (RX 7900 XTX, 7900 XT, 7900 GRE)", Navi),
+        0x7460..=0x747f => ("Navi 32 (RX 7800 XT, 7700 XT)", Navi),
+        0x7550..=0x755f => ("Navi 48 (RX 9070 XT, 9070)", Navi),
+        0x7590..=0x759f => ("Navi 44 (RX 9060 XT)", Navi),
+        _ => return None,
+    };
+    Some(Family { name, kind })
+}
+
+/// NVIDIA's: Turing, which needs the size register, and the families after it, which list the big
+/// sizes themselves. The ranges are the chips' own, as the PCI ID database has them; data-centre
+/// chips without a screen (GA100, GH100, GB100) are not in it.
+fn geforce(device: u16) -> Option<Family> {
     use Kind::{Native, Strap};
     let (name, kind) = match device {
         0x1e00..=0x1e7f => ("TU102 (RTX 2080 Ti, Titan RTX)", Strap),
@@ -200,17 +330,17 @@ pub fn memory_of(v: u32) -> Option<u64> {
     (v >> 20 != 0xbad && (1 << 30..=64 << 30).contains(&bytes)).then_some(bytes)
 }
 
-/// The memory of an RTX 30 or newer card from its register, in MB, if the number is one such a
-/// card can have (error values, 0xbad....., are far bigger).
+/// The memory of any other card from its register, in MB, if the number is one such a card can have
+/// (NVIDIA's error values, 0xbad....., are far bigger).
 pub fn memory_mb_of(v: u32) -> Option<u64> {
     (1024..=131_072).contains(&v).then(|| u64::from(v) << 20)
 }
 
 /// Where the extended capability `id` is, following the list from 0x100.
-fn capability(io: *mut PciIo, id: u32) -> Option<u32> {
+fn capability(gpu: &Dev, id: u32) -> Option<u32> {
     let mut at = 0x100;
     for _ in 0..64 {
-        let head = cfg(io, at)?;
+        let head = gpu.read(at)?;
         if head == 0 || head == 0xffff_ffff {
             return None;
         }
@@ -225,19 +355,55 @@ fn capability(io: *mut PciIo, id: u32) -> Option<u32> {
     None
 }
 
-/// BAR1's entry in the Resizable BAR capability at `rebar`: where its sizes and its control are.
-/// The first entry's control says how many entries there are (bits 7:5); each control names its
-/// BAR (bits 2:0).
-fn bar1_entry(io: *mut PciIo, rebar: u32) -> Option<(u32, u32)> {
-    let count = (cfg(io, rebar + 8)? >> 5 & 7).clamp(1, 6);
-    (0..count).map(|i| rebar + 4 + 8 * i).find(|&at| cfg(io, at + 4).is_some_and(|c| c & 7 == 1)).map(|at| (at, at + 4))
+/// The entry of the BAR `number` in the Resizable BAR capability at `rebar`: where its sizes and its
+/// control are. The first entry's control says how many entries there are (bits 7:5); each control
+/// names its BAR (bits 2:0).
+fn entry_of(gpu: &Dev, rebar: u32, number: u32) -> Option<(u32, u32)> {
+    let count = (gpu.read(rebar + 8)? >> 5 & 7).clamp(1, 6);
+    (0..count).map(|i| rebar + 4 + 8 * i).find(|&at| gpu.read(at + 4).is_some_and(|c| c & 7 == number)).map(|at| (at, at + 4))
 }
 
-fn bar0(io: *mut PciIo, offset: u64) -> Option<u32> {
+/// A dword of the card's registers: `offset` in the BAR that is at `bar` in the configuration space.
+///
+/// # Safety
+/// `bs` is the firmware's, `io` the card's PCI I/O protocol.
+unsafe fn register(bs: &BootServices, io: *mut PciIo, bar: u32, offset: u64) -> Option<u32> {
+    // The firmware counts the BARs its own way (a 64-bit one as one or as two): it is found by its
+    // address. The first is always the first.
+    let mut number = (bar == 0x10).then_some(0);
+    if number.is_none() {
+        let home = u64::from(cfg(io, bar)? & 0xffff_fff0);
+        // SAFETY: as the caller says.
+        unsafe {
+            bars(bs, io, |n, w| {
+                if home != 0 && w.min == home && offset + 4 <= w.len {
+                    number = Some(n);
+                }
+            });
+        }
+    }
     let mut v = 0u32;
-    // SAFETY: the card's PCI I/O protocol; one dword of its BAR0 registers into `v`.
-    let status = unsafe { ((*io).mem_read)(io, WIDTH_U32, 0, offset, 1, (&raw mut v).cast()) };
+    // SAFETY: the card's PCI I/O protocol; one dword of its registers into `v`.
+    let status = unsafe { ((*io).mem_read)(io, WIDTH_U32, number?, offset, 1, (&raw mut v).cast()) };
     (status == 0).then_some(v)
+}
+
+const SECOND: &str = "the card sits behind a second bridge (a chipset slot, a riser with a switch, an external box); only a slot wired to the processor works so far";
+const ELSEWHERE: &str = "the card's window is not where the slot's window is";
+const STAYS: &str = "another part of the card lies in the same window and cannot move";
+
+/// The bridges above the card, the slot's first. AMD's cards from Vega on carry two themselves: they
+/// count only if they are the ones known to be on such cards, with nothing else on their buses.
+fn above(pc: &Pc, gpu: &Dev, kind: Kind) -> Result<([Dev; PORTS], usize), &'static str> {
+    let Some(bridge) = pc.above(gpu) else { return Err("the slot's bridge above the card was not found") };
+    let Some(up) = pc.above(bridge) else { return Ok(([*bridge, Dev::NONE, Dev::NONE], 1)) };
+    let amd = [up, bridge].iter().all(|d| matches!(d.vendor, AMD | 0x1022));
+    let on_card = matches!(kind, Kind::Vega | Kind::Navi) && amd && ON_CARD.contains(&(up.device, bridge.device));
+    let alone = |b: &Dev| pc.functions().iter().filter(|d| d.seg == b.seg && d.bus == b.bus).count() == 1;
+    match pc.above(up) {
+        Some(slot) if on_card && alone(up) && alone(bridge) && pc.above(slot).is_none() => Ok(([*slot, *up, *bridge], 3)),
+        _ => Err(SECOND),
+    }
 }
 
 /// What a card says of itself when it is left alone because its capability lists no big size.
@@ -284,15 +450,21 @@ impl Found {
 pub unsafe fn find(bs: &BootServices, out: &mut Out, pc: &Pc) -> Result<Found, &'static str> {
     let _ = writeln!(out, "\n== Graphics card ==");
     let mut unknown = false;
-    for d in pc.functions().iter().filter(|d| d.vendor == 0x10de && d.is_display()) {
-        let f = family(d.device);
-        let _ = writeln!(out, "NVIDIA {:02x}:{:02x}.{}: {:04x}, {}", d.bus, d.dev, d.func, d.device, f.map_or("not from the GTX 16 or the RTX 20 to 50 series", |f| f.name));
+    let graphics = || pc.functions().iter().filter(|d| matches!(d.vendor, NVIDIA | AMD) && d.is_display());
+    for d in graphics() {
+        let f = family(d.vendor, d.device);
+        let maker = if d.vendor == AMD { "AMD" } else { "NVIDIA" };
+        let _ = writeln!(out, "{maker} {:02x}:{:02x}.{}: {:04x}, {}", d.bus, d.dev, d.func, d.device, f.map_or("not from a series this program knows", |f| f.name));
         unknown |= f.is_none();
     }
-    let known = || pc.functions().iter().filter(|d| d.vendor == 0x10de && d.is_display()).filter_map(|d| Some((d, family(d.device)?)));
+    let known = || graphics().filter_map(|d| Some((d, family(d.vendor, d.device)?)));
     let total = known().count();
     if total == 0 {
-        return Err(if unknown { "the NVIDIA card is not from a series this program knows (GTX 16, RTX 20 to 50)" } else { "no NVIDIA graphics card was found" });
+        return Err(if unknown {
+            "the graphics card is not from a series this program knows (GTX 16, RTX 20 to 50, RX 400 to 9000)"
+        } else {
+            "no NVIDIA or AMD graphics card was found"
+        });
     }
     let mut found = Found::NONE;
     let mut first = None;
@@ -307,7 +479,7 @@ pub unsafe fn find(bs: &BootServices, out: &mut Out, pc: &Pc) -> Result<Found, &
             unsafe { one(bs, out, pc, gpu, fam) }
         };
         // Two cards under one slot's window cannot both move: the second is left alone.
-        let got = got.and_then(|c| if found.cards().iter().any(|o| o.bridge.io == c.bridge.io) { Err("it shares its slot with another card") } else { Ok(c) });
+        let got = got.and_then(|c| if found.cards().iter().any(|o| o.ports[0].dev.io == c.ports[0].dev.io) { Err("it shares its slot with another card") } else { Ok(c) });
         match got {
             Ok(c) => {
                 found.cards[found.n] = c;
@@ -333,79 +505,83 @@ pub unsafe fn find(bs: &BootServices, out: &mut Out, pc: &Pc) -> Result<Found, &
 /// # Safety
 /// As for [`find`]; `gpu` one of its functions, of the family `fam`.
 unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family) -> Result<Card, &'static str> {
-    let g = gpu.io;
-    let Some(bridge) = pc.above(gpu) else { return Err("the slot's bridge above the card was not found") };
+    let bridges = above(pc, gpu, fam.kind);
+    let mut gpu = *gpu;
+    // Some old firmware does not show the registers from 0x100 on: they are read where the
+    // processor has them in memory (ReBarLab found this on an Intel H61 board).
+    if gpu.read(0x100).is_none_or(|v| v == u32::MAX) {
+        gpu.far = pc.far(&gpu);
+        let _ = writeln!(out, "the firmware does not show the card's registers from 0x100 on; read in memory instead: {}", if gpu.far == 0 { "not possible" } else { "yes" });
+    }
+    let g = &gpu;
+    let (bar, number) = fam.kind.bar();
 
-    // Turing's registers where geforce-bar1-resize found them; the capability of the cards after
-    // it wherever their list of capabilities has it.
-    let rebar = match fam.kind {
-        Kind::Strap => Some(REBAR),
-        Kind::Native => capability(g, REBAR_ID),
-    };
-    let entry = match fam.kind {
-        Kind::Strap => Some((SIZES, CONTROL)),
-        Kind::Native => rebar.and_then(|r| bar1_entry(g, r)),
-    };
+    // Turing's registers where geforce-bar1-resize found them; the capability of every other card
+    // wherever its list of capabilities has it.
+    let strap = fam.kind == Kind::Strap;
+    let rebar = if strap { Some(REBAR) } else { capability(g, REBAR_ID) };
+    let entry = if strap { Some((SIZES, CONTROL)) } else { rebar.and_then(|r| entry_of(g, r, number)) };
     let _ = write!(out, "registers:");
     let mut shown = [0u32; 16];
     let mut n = 0;
-    match (fam.kind, rebar) {
-        (Kind::Strap, _) => {
-            for off in [VENDOR_BLOCK, VENDOR_HEAD, SUPPORTED, SIZE_OVERRIDE, REBAR, SIZES, CONTROL] {
-                shown[n] = off;
-                n += 1;
-            }
+    if strap {
+        for off in [VENDOR_BLOCK, VENDOR_HEAD, SUPPORTED, SIZE_OVERRIDE, REBAR, SIZES, CONTROL] {
+            shown[n] = off;
+            n += 1;
         }
-        (Kind::Native, Some(r)) => {
-            let count = cfg(g, r + 8).map_or(1, |c| (c >> 5 & 7).clamp(1, 6));
-            for k in 0..1 + 2 * count {
-                shown[n] = r + 4 * k;
-                n += 1;
-            }
+    } else if let Some(r) = rebar {
+        let count = g.read(r + 8).map_or(1, |c| (c >> 5 & 7).clamp(1, 6));
+        for k in 0..1 + 2 * count {
+            shown[n] = r + 4 * k;
+            n += 1;
         }
-        (Kind::Native, None) => {}
     }
-    for off in shown[..n].iter().copied().chain([0x10, 0x14, 0x18, 0x1c, 0x20, 4]) {
-        let _ = write!(out, " {off:#x}={}", Hex(cfg(g, off)));
+    for off in shown[..n].iter().copied().chain([0x10, 0x14, 0x18, 0x1c, 0x20, 0x24, 4]) {
+        let _ = write!(out, " {off:#x}={}", Hex(g.read(off)));
     }
-    let raw = bar0(g, if fam.kind == Kind::Strap { MEMORY } else { MEMORY_MB });
-    let memory = raw.and_then(if fam.kind == Kind::Strap { memory_of } else { memory_mb_of });
+    let (registers, at) = fam.kind.memory_at();
+    // SAFETY: as the caller says.
+    let raw = unsafe { register(bs, g.io, registers, at) };
+    let memory = raw.and_then(|v| fam.kind.memory(v));
     let _ = writeln!(out, "\nthe card's memory: {} MB (register {})", memory.map_or(0, mb), Hex(raw));
-    let pref = [cfg(bridge.io, 0x24), cfg(bridge.io, 0x28), cfg(bridge.io, 0x2c)];
-    let _ = writeln!(
-        out,
-        "the slot: bridge {:02x}:{:02x}.{} ({:04x}:{:04x}), window {} {} {}, control {}",
-        bridge.bus,
-        bridge.dev,
-        bridge.func,
-        bridge.vendor,
-        bridge.device,
-        Hex(pref[0]),
-        Hex(pref[1]),
-        Hex(pref[2]),
-        Hex(cfg(bridge.io, 0x3c))
-    );
-    if pc.above(bridge).is_some() {
-        return Err("the card sits behind a second bridge (a chipset slot, a riser with a switch, an external box); only a slot wired to the processor works so far");
+    let (bridges, nports) = bridges?;
+    let mut ports = [Port::NONE; PORTS];
+    for (k, (p, d)) in ports.iter_mut().zip(&bridges[..nports]).enumerate() {
+        let pref = [cfg(d.io, 0x24), cfg(d.io, 0x28), cfg(d.io, 0x2c)];
+        let _ = writeln!(
+            out,
+            "{}: bridge {:02x}:{:02x}.{} ({:04x}:{:04x}), window {} {} {}, control {}",
+            if k == 0 { "the slot" } else { "on the card" },
+            d.bus,
+            d.dev,
+            d.func,
+            d.vendor,
+            d.device,
+            Hex(pref[0]),
+            Hex(pref[1]),
+            Hex(pref[2]),
+            Hex(cfg(d.io, 0x3c))
+        );
+        let [Some(p0), Some(p1), Some(p2)] = pref else { return Err("the slot's window could not be read") };
+        *p = Port { dev: *d, pref: [p0, p1, p2], window: Range::default() };
     }
 
     let Some((sizes_at, control_at)) = entry else {
         return Err("the card has no Resizable BAR entry for its big window");
     };
-    let (Some(rebar), Some(sizes), Some(control)) = (rebar.and_then(|r| cfg(g, r)), cfg(g, sizes_at), cfg(g, control_at)) else {
+    let (Some(rebar), Some(sizes), Some(control)) = (rebar.and_then(|r| g.read(r)), g.read(sizes_at), g.read(control_at)) else {
         return Err("the card's registers could not be read");
     };
-    let (Some(command), Some(lo), Some(hi)) = (cfg(g, 4), cfg(g, 0x14), cfg(g, 0x18)) else {
+    let (Some(command), Some(lo), Some(hi)) = (g.read(4), g.read(bar), g.read(bar + 4)) else {
         return Err("the card's registers could not be read");
     };
-    let [Some(p0), Some(p1), Some(p2)] = pref else { return Err("the slot's window could not be read") };
     let mut stock = 0;
-    if fam.kind == Kind::Strap {
-        let (Some(vendor), Some(head), Some(supported), Some(s)) = (cfg(g, VENDOR_BLOCK), cfg(g, VENDOR_HEAD), cfg(g, SUPPORTED), cfg(g, SIZE_OVERRIDE)) else {
+    if strap {
+        let (Some(vendor), Some(head), Some(supported), Some(s)) = (g.read(VENDOR_BLOCK), g.read(VENDOR_HEAD), g.read(SUPPORTED), g.read(SIZE_OVERRIDE)) else {
             return Err("the card's registers could not be read");
         };
         // The structure geforce-bar1-resize checks before it writes, and the same here.
-        if rebar & 0xffff != REBAR_ID || control & 7 != 1 {
+        if rebar & 0xffff != REBAR_ID || control & 7 != number {
             return Err("the card has no Resizable BAR entry where this program knows it");
         }
         if vendor & 0xffff != 0xb || head & 0xffff != 1 || supported >> 11 & 1 == 0 {
@@ -419,10 +595,14 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family)
         // Early RTX 30 cards whose firmware came before Resizable BAR: nothing to ask for.
         return Err(SMALL);
     }
-    let Some(window) = bridge_window(bridge.io) else { return Err("the slot has no 64-bit memory window") };
+    for p in &mut ports[..nports] {
+        p.window = bridge_window(p.dev.io).ok_or("the slot has no 64-bit memory window")?;
+    }
+    let window = ports[0].window;
     let mut c = Card {
-        gpu: *gpu,
-        bridge: *bridge,
+        gpu,
+        ports,
+        nports,
         name: fam.name,
         kind: fam.kind,
         memory,
@@ -435,14 +615,13 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family)
         lo,
         hi,
         own_size: (1 << 20) << (control >> 8 & 0x3f),
-        pref: [p0, p1, p2],
         window,
         movers: [Mover::NONE; 8],
         nmovers: 0,
     };
     let home = Range { base: c.home(), limit: c.home().wrapping_add(c.own_size).wrapping_sub(1) };
-    if command & 2 == 0 || lo & 7 != 4 || home.base == 0 || !window.holds(&home) {
-        return Err("the card's window is not where the slot's window is");
+    if command & 2 == 0 || lo & 7 != 4 || home.base == 0 || !c.ports().iter().all(|p| p.window.holds(&home)) {
+        return Err(ELSEWHERE);
     }
     if c.own_size >= (1 << 20) << c.wanted() {
         return Err("the card already has a window as big as its memory: Resizable BAR is on already");
@@ -454,6 +633,19 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family)
         return Err("the firmware does not reach the card's window where it is");
     }
 
+    // The bridges on the card have registers of their own, below 4 GB: they stay, so none may lie in
+    // the window. Read from their BARs: the firmware's list has a bridge's window among them.
+    for p in &c.ports()[1..] {
+        let (Some(lo), Some(hi)) = (cfg(p.dev.io, 0x10), cfg(p.dev.io, 0x14)) else {
+            return Err("a bridge on the card could not be read");
+        };
+        let wide = lo & 7 == 4;
+        let first = if wide { u64::from(hi) << 32 } else { 0 } | u64::from(lo & 0xffff_fff0);
+        let second = if wide { 0 } else { u64::from(hi & 0xffff_fff0) };
+        if [first, second].iter().any(|&at| at >= FOUR_GB || at != 0 && window.holds(&Range { base: at, limit: at })) {
+            return Err(STAYS);
+        }
+    }
     // The other BARs of the card in the slot's window.
     for d in pc.functions().iter().filter(|d| d.seg == gpu.seg && d.bus == gpu.bus) {
         // SAFETY: as the caller says.
@@ -463,7 +655,7 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family)
     c.movers[..n].sort_unstable_by(|a, b| b.size.cmp(&a.size));
     let _ = writeln!(
         out,
-        "BAR1 {} at {:#x} in the slot's window {:#x}-{:#x}; {} other BARs there",
+        "BAR{number} {} at {:#x} in the slot's window {:#x}-{:#x}; {} other BARs there",
         Size(control >> 8 & 0x3f),
         c.home(),
         window.base,
@@ -476,13 +668,12 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family)
     Ok(c)
 }
 
-/// The prefetchable BARs of `d` but BAR1 of the card into `c.movers`, with the sizes the firmware
+/// The prefetchable BARs of `d` but the card's big window into `c.movers`, with the sizes the firmware
 /// knows: nothing is written to find them.
 ///
 /// # Safety
 /// `bs` is the firmware's; `d.io` its PCI I/O protocol.
 unsafe fn others(bs: &BootServices, d: &Dev, c: &mut Card) -> Result<(), &'static str> {
-    const STAYS: &str = "another part of the card lies in the same window and cannot move";
     let mut off = 0x10u32;
     while off <= 0x24 {
         let Some(lo) = cfg(d.io, off) else { return Err("a function of the card could not be read") };
@@ -500,7 +691,8 @@ unsafe fn others(bs: &BootServices, d: &Dev, c: &mut Card) -> Result<(), &'stati
                     }
                 });
             }
-            if !wide || !m.size.is_power_of_two() || m.size > 64 << 20 || c.nmovers == c.movers.len() || !mapped(home) {
+            let inside = c.ports().iter().all(|p| p.window.holds(&at));
+            if !wide || !inside || !m.size.is_power_of_two() || m.size > 64 << 20 || c.nmovers == c.movers.len() || !mapped(home) {
                 return Err(STAYS);
             }
             c.movers[c.nmovers] = m;

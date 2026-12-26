@@ -446,7 +446,7 @@ unsafe fn paint(h: HWND) {
             SelectObject(dc, before);
         };
         line("Scorpion's Rebar", 14, fonts[2], 0xff_ff_ff);
-        line(concat!("Setup ", env!("CARGO_PKG_VERSION"), "   -   Resizable BAR for NVIDIA cards, with nothing flashed"), 48, fonts[0], 0xc0_c0_c0);
+        line(concat!("Setup ", env!("CARGO_PKG_VERSION"), "   -   Resizable BAR for NVIDIA and AMD cards, with nothing flashed"), 48, fonts[0], 0xc0_c0_c0);
         EndPaint(h, &p);
     }
 }

@@ -1,15 +1,22 @@
 # Scorpion's Rebar: Resizable BAR for NVIDIA and AMD cards
 
-Resizable BAR for NVIDIA **RTX 20** and **GTX 16** cards, and for **RTX 30, 40 and 50** and **AMD RX
-400 to RX 9000** cards (AMD as a [test version](../../releases/tag/v1.5.0-test.1) for now) on boards
-whose BIOS has no Resizable BAR setting, **with nothing flashed**: no modified BIOS, no change to
-the card. A small program on a USB stick opens the window, then starts Windows or Linux.
+One USB stick gives **NVIDIA** and **AMD** cards Resizable BAR where the BIOS cannot, **with nothing
+flashed**: no modified BIOS, no change to the card. A small program on the stick opens the window,
+then starts Windows or Linux.
+
+- **NVIDIA:** RTX 20 and GTX 16 on any board, and RTX 30, 40 and 50 on boards whose BIOS has no
+  Resizable BAR setting.
+- **AMD:** RX 400 to RX 9000, RX Vega and Radeon VII on boards whose BIOS has no Resizable BAR
+  setting. New in 1.5.0 and **not tried on a real card yet**: press **R** first for a report that
+  changes nothing, and [send it to us](../../issues/new/choose).
+
+What you get:
 
 - **For every game and program.** The window is opened on the card itself before Windows or Linux
   starts. It stays open for everything until you restart.
-- **Easy to use in Windows.** NVIDIA's driver uses the window for the games on its own list. The stick
-  brings [a window for your games](#choose-your-games) that turns it on for all of them with one click,
-  and finds the best setting for a game.
+- **Easy to use in Windows.** With an NVIDIA card, NVIDIA's driver uses the window for the games on
+  its own list. The stick brings [a window for your games](#choose-your-games) that turns it on for
+  all of them with one click, and finds the best setting for a game.
 - **Nothing to undo.** Restart without the stick and the PC is as before. Only the NVIDIA settings you
   changed in that window stay, until you click *Undo everything* there.
 - **Careful.** It only touches a card whose registers it knows, checks that the card really answers
@@ -19,10 +26,6 @@ the card. A small program on a USB stick opens the window, then starts Windows o
   our own test PC and on one other.
 
 Download it from [Releases](../../releases).
-
-**🧪 AMD card (RX 400 to RX 9000)? Please help us test:** there is a
-[test version for AMD cards](../../releases/tag/v1.5.0-test.1). It has not been tried on a real AMD
-card yet. Press **R** for a report that changes nothing, and send it to us.
 
 > [!WARNING]
 > This is new. It changes how the graphics card is set up while the PC starts. Use it at your own
@@ -46,12 +49,16 @@ card yet. Press **R** for a report that changes nothing, and send it to us.
 | RTX 30, 40 and 50, on a board **with** a Resizable BAR setting | | Use the BIOS setting: it is the board maker's own way, and needs no stick |
 | RTX 3060 Ti, 3070, 3080, 3090 whose own firmware has no Resizable BAR (some early ones) | | ❌ The card offers no big window. The program says so and changes nothing |
 | GTX 10 and older | | ❌ Not possible: NVIDIA's Windows driver does not take it |
+| **AMD** RX 470, 480, 570, 580, 590, 460, 560, 550 | As big as the card's memory; 2 GB on a 4 GB card | 🟡 New, not tried with this program yet. [ReBarLab](https://github.com/eduhd2412/ReBarLab) gave an RX 570 its window from a USB stick in a similar way. Windows needs [a setting](#amd-cards) |
+| **AMD** RX Vega 56, 64, Radeon VII | As big as the card's memory | 🟡 New, not tried yet. Windows needs [a setting](#amd-cards) |
+| **AMD** RX 5000, 6000, 7000 and 9000, on a board **without** a Resizable BAR setting | As big as the card's memory | 🟡 New, not tried yet |
+| **AMD** R9, R7 and older, graphics inside a processor | | ❌ Not known to this program |
 
-All RTX 20 and GTX 16 cards above have been given a big window before by *flashing* a modified
-BIOS ([list](https://github.com/terminatorul/NvStrapsReBar/issues/1)), so the chips can do it.
-RTX 30 and newer have Resizable BAR from NVIDIA; only the BIOS of older boards does not ask for it.
-Whether each card takes it *this* way is what we want to find out: press **R** for a report that
-changes nothing, and [tell us how it went](../../issues/new/choose).
+All RTX 20 and GTX 16 cards above have been given a big window before by *flashing* a modified BIOS
+([list](https://github.com/terminatorul/NvStrapsReBar/issues/1)), so the chips can do it. RTX 30 and
+newer have Resizable BAR from NVIDIA; only the BIOS of older boards does not ask for it. AMD's cards
+have it from AMD in the same way. Whether each card takes it *this* way is what we want to find out:
+press **R** for a report that changes nothing, and [tell us how it went](../../issues/new/choose).
 
 | System | Status |
 |---|---|
@@ -68,17 +75,17 @@ way. It works with CSM on and Secure Boot off (the plain stick), and with CSM of
 (the Secure Boot stick). Two Intel boards work as well, both with Secure Boot on: one with the Secure
 Boot stick ([issue #2](../../issues/2)), the other with a key of its owner's
 ([issue #1](../../issues/1), [see below](#with-secure-boot-on)). Other Intel and AMD boards, Linux,
-RTX 30 or newer cards, and PCs with two or more cards have only been tried in simulation, so a report
-from such a PC helps the most.
+RTX 30 or newer cards, every AMD card, and PCs with two or more cards have only been tried in
+simulation, so a report from such a PC helps the most.
 
 ## Before you start
 
 You need:
 
-- an RTX 20 or GTX 16 card, or an RTX 30, 40 or 50 card on a board without a Resizable BAR setting,
-  in the slot that is wired to the processor (the top one). With two or more such cards, each in a
-  slot of its own that is wired to the processor, every one gets its window (up to four); a card
-  that cannot have one is left alone, and the screen says why;
+- an RTX 20 or GTX 16 card, or an RTX 30, 40 or 50 or an AMD RX 400 to RX 9000 card on a board
+  without a Resizable BAR setting, in the slot that is wired to the processor (the top one). With
+  two or more such cards, each in a slot of its own that is wired to the processor, every one gets
+  its window (up to four); a card that cannot have one is left alone, and the screen says why;
 - Windows or Linux that starts through UEFI (Windows: `msinfo32` says *BIOS Mode: UEFI*; Linux: the
   folder `/sys/firmware/efi` exists). *BIOS Mode: Legacy* works too on most boards: see
   [Windows installed the old way](#windows-installed-the-old-way);
@@ -153,7 +160,8 @@ Then go on with step 2 of [Use it](#use-it). The window for your games is on the
    number. Without a key, the first after 15 seconds: usually the one your PC starts by itself.
 4. The screen can stay dark for a minute or two. If nothing comes after 5 minutes, hold the power
    button, take the stick out and start the PC as always.
-5. In Windows, open `Scorpions-Rebar-Games.exe` on the stick and click **Turn on for all my games**:
+5. With an AMD card: see [AMD cards](#amd-cards). With an NVIDIA card, in Windows, open
+   `Scorpions-Rebar-Games.exe` on the stick and click **Turn on for all my games**:
    NVIDIA's driver leaves most games out otherwise. See [Choose your games](#choose-your-games).
 
 Is it on? On Windows, `nvidia-smi -q -d MEMORY` in a command window shows under *BAR1 Memory Usage*
@@ -161,6 +169,27 @@ a *Total* as big as the card's memory or bigger (256 MiB without it). On Linux, 
 is `lspci -vv -d 10de: | grep "Region 1"` in a terminal: it shows the card's window as *size=4G*,
 *size=8G* or more (*size=256M* without it). There, `nvidia-smi` can show the size the card offers
 rather than the one it has.
+
+## AMD cards
+
+> **New in 1.5.0, and not tried on a real card yet.** Press **R** first: that report changes nothing. Please
+> [send it to us](../../issues/new/choose), and tell us how it went.
+
+- **RX 5000 and newer:** AMD's Windows driver should use the window by itself. *AMD Software* calls it
+  *Smart Access Memory*.
+- **RX 400, RX 500, RX Vega and Radeon VII:** AMD's Windows driver leaves the window unused on these,
+  until three values are set in Windows' registry. ReBarUEFI's users found them, and
+  [its page](https://github.com/xCuri0/ReBarUEFI/wiki/Common-issues-(and-fixes)#how-do-i-enable-resizable-bar-on-unsupported-amd-gpus-)
+  has them. AMD does not support this, and a new driver may undo it. This program never changes
+  Windows, so that part is up to you.
+- **4 GB cards of these older series get 2 GB:** with 4, DirectX does not start with AMD's driver.
+- **Some RX 5600 XT** say they take 1 GB at most, and get that.
+- **Linux:** AMD's own driver can open the window by itself on many boards. Look before you use this.
+- **Scorpion's Rebar Games** is for NVIDIA cards alone.
+
+Is it on? *GPU-Z* shows *Resizable BAR: Enabled*, and its size under *Advanced*. On Linux,
+`lspci -vv -d 1002: | grep "Region 0"` shows *size=8G* or so (*size=256M* without it). Do not expect
+much on the older cards: ReBarLab measured 1.5 to 2.6% on its RX 570, too little to be sure of.
 
 ## Windows installed the old way
 
@@ -323,6 +352,7 @@ Windows' Explorer, and neither does the report on it.
 | *turn on Above 4G Decoding* | Turn it on in the BIOS setup; on some boards CSM has to be off too |
 | *No Windows or Linux that starts through UEFI* | Windows installed the old way: see [Windows installed the old way](#windows-installed-the-old-way). Linux installed the old way cannot be used here |
 | *behind a second bridge* | Put the card in the top slot, without a riser that has a switch |
+| *the card's registers could not be read*, *no Resizable BAR entry* | Please send the report: it says whether the BIOS hides them |
 | *the card does not have the size register* | This card cannot do it this way. Please send the report |
 | *the card itself offers no window bigger than 256 MB* | This card's own firmware has no Resizable BAR. The program never changes the card, so it cannot help here |
 | *Resizable BAR is on already* | Nothing to do: the BIOS gave the card its window |
@@ -343,9 +373,11 @@ their partitions. No serial numbers and none of your files. Nothing is ever sent
 2. Looks for free addresses above 4 GB: on AMD processors from their routing registers, elsewhere
    beside what the firmware uses there already.
 3. On RTX 20 and GTX 16: sets the size bits in the card's register `0x610`, so that its own
-   Resizable BAR capability offers the bigger sizes. RTX 30 and newer offer them already. Either
-   way it takes the first size that holds all of the card's memory.
-4. Moves the card's windows there and makes the slot's window wide enough for them, puts a mark into
+   Resizable BAR capability offers the bigger sizes. RTX 30 and newer and AMD's cards offer them
+   already. Either way it takes the first size that holds all of the card's memory (2 GB for older
+   AMD cards with 4).
+4. Moves the card's windows there and makes the slot's window wide enough for them (and that of the
+   two bridges AMD's cards carry themselves from Vega on), puts a mark into
    the card's memory and reads it back at the new address. With more than one card it does this for
    each, one after the other, each window in a place of its own; if any card fails, all of them are
    put back. Only if every mark is right does it start the
@@ -358,7 +390,7 @@ These are working registers and the firmware's working memory. They forget every
 No flash chip, no BIOS setting, no firmware variable and no file of Windows or Linux is written; the
 only file it writes is its report on the stick.
 
-[`src/tests.rs`](src/tests.rs) runs the whole program on a simulated PC: 51 kinds of card on 6 kinds
+[`src/tests.rs`](src/tests.rs) runs the whole program on a simulated PC: 73 kinds of card on 6 kinds
 of board, PCs with two cards (also a Turing card beside a newer one), Windows and Linux on one disk or
 two, Linux live sticks, a start program that changes the
 screen's mode, a start through shim, the firmware's own list of systems, and every failure we could
@@ -419,6 +451,12 @@ This stands on what others found out. No code of theirs is used in the program.
 - [NvStrapsReBar](https://github.com/terminatorul/NvStrapsReBar) by terminatorul brought Resizable
   BAR to RTX 20 and GTX 16 cards first, with a modified BIOS. It builds on
   [ReBarUEFI](https://github.com/xCuri0/ReBarUEFI) by xCuri0.
+- [ReBarLab](https://github.com/eduhd2412/ReBarLab) by eduhd2412 (MIT) showed on an RX 570 that an AMD
+  card takes its window from a USB stick, that some old BIOSes hide the card's registers, and which
+  addresses Windows takes on such a board.
+- ReBarUEFI's users found what AMD's Windows driver needs on RX 400, RX 500 and Vega.
+- Linux's [amdgpu](https://docs.kernel.org/gpu/amdgpu/index.html) driver shows where AMD's cards say how
+  much memory they have.
 - [NVIDIA Profile Inspector](https://github.com/Orbmu2k/nvidiaProfileInspector) (MIT) lists the
   numbers of NVIDIA's Resizable BAR settings, which the window for the games switches. NVIDIA's own
   [NVAPI](https://github.com/NVIDIA/nvapi) headers (MIT) describe how.
@@ -462,5 +500,5 @@ This goes for every earlier release too, whatever the older licence text in its 
 the Secure Boot stick, keeps its own licence. For anything else, ask first by opening an issue. The
 only official downloads are on this repository's Releases page.
 
-Not made, supported or approved by NVIDIA. NVIDIA, GeForce, RTX and GTX are trademarks of NVIDIA
-Corporation.
+Not made, supported or approved by NVIDIA or AMD. NVIDIA, GeForce, RTX and GTX are trademarks of
+NVIDIA Corporation; AMD and Radeon are trademarks of Advanced Micro Devices, Inc.

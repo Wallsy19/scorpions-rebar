@@ -3,7 +3,7 @@
 //! it is put back.
 //! Nothing here outlives a restart: these are working registers, not the BIOS or the card's flash.
 
-use crate::card::{Card, Kind, MAX, Mover, SIZE_OVERRIDE};
+use crate::card::{Card, Kind, MAX, Mover, PORTS, SIZE_OVERRIDE};
 use crate::cpu::{mapped, peek, poke};
 use crate::files::Os;
 use crate::pc::{cfg, cfg_write, command_write};
@@ -33,14 +33,15 @@ pub enum Ended {
     NotBack(&'static str),
 }
 
-/// BAR1's size as the card asks for it now: all ones written to both halves, read back, the address
-/// put back. Memory decoding must be off.
-fn bar1_size(io: *mut PciIo, lo: u32, hi: u32) -> Option<u64> {
-    cfg_write(io, 0x14, 0xffff_ffff);
-    cfg_write(io, 0x18, 0xffff_ffff);
-    let (a, b) = (cfg(io, 0x14), cfg(io, 0x18));
-    cfg_write(io, 0x14, lo);
-    cfg_write(io, 0x18, hi);
+/// The size of the card's big window as the card asks for it now: all ones written to both halves of
+/// its BAR, read back, the address put back. Memory decoding must be off.
+fn window_size(card: &Card, lo: u32, hi: u32) -> Option<u64> {
+    let (io, bar) = (card.gpu.io, card.kind.bar().0);
+    cfg_write(io, bar, 0xffff_ffff);
+    cfg_write(io, bar + 4, 0xffff_ffff);
+    let (a, b) = (cfg(io, bar), cfg(io, bar + 4));
+    cfg_write(io, bar, lo);
+    cfg_write(io, bar + 4, hi);
     let mask = u64::from(b?) << 32 | u64::from(a? & 0xffff_fff0);
     (mask != 0).then(|| (!mask).wrapping_add(1))
 }
@@ -260,21 +261,31 @@ impl Open {
     fn size(&self) -> u64 {
         (1u64 << 20) << self.give
     }
+}
 
-    /// Whether the window moves up from the slot's.
-    fn up(&self) -> bool {
-        self.at >= self.card.window.base
+/// Every bridge above the card with its control register as the firmware left it. The firmware's
+/// USB driver clears the VGA setting when it lets go.
+fn control_back(card: &Card, controls: &[u32; PORTS]) {
+    for (p, &v) in card.ports().iter().zip(controls) {
+        if cfg(p.dev.io, 0x3c) != Some(v) {
+            cfg_write(p.dev.io, 0x3c, v);
+        }
     }
 }
 
+/// Whether they all read so.
+fn control_same(card: &Card, controls: &[u32; PORTS]) -> bool {
+    card.ports().iter().zip(controls).all(|(p, &v)| cfg(p.dev.io, 0x3c) == Some(v))
+}
+
 /// One card on the way: its other BARs with their new places, the end of its slot's new window,
-/// the slot's control register, and what was read and done.
+/// the control register of every bridge above it, and what was read and done.
 #[derive(Clone, Copy)]
 struct Moving {
     movers: [Mover; 8],
     n: usize,
     limit: u64,
-    slot: u32,
+    controls: [u32; PORTS],
     /// What the USB controller's BARs held before, the first pixel before the mark, the mark read
     /// back at home.
     before: [u32; 8],
@@ -293,7 +304,7 @@ impl Moving {
         movers: [Mover::NONE; 8],
         n: 0,
         limit: 0,
-        slot: 0,
+        controls: [0; PORTS],
         before: [0; 8],
         under: 0,
         marked: 0,
@@ -349,9 +360,10 @@ fn decode(card: &Card, movers: &[Mover], on: bool) {
 ///    VGA setting at that, and without it Windows 11 finds no arrangement for the card (Code 12): it
 ///    is put back as it was;
 /// 3. with the firmware's timer work held, one card after the other: the first pixel is marked, the
-///    card's decoding goes off, the size register is armed (Turing alone: the cards after it list
-///    the size themselves), BAR1 gets its size and all BARs their new addresses, the slot's window
-///    goes over them, decoding comes on. A card that does not answer at its new address ends it;
+///    card's decoding goes off, the size register is armed (Turing alone: all others list the size
+///    themselves), the big window gets its size and all BARs their new addresses, the slot's window
+///    goes over them (and that of the bridges on the card, where it has some), decoding comes on. A
+///    card that does not answer at its new address ends it;
 /// 4. only if every mark is read at its new address: the firmware's screen address is set, the
 ///    report saved, and the system started. Else, and if it comes back, all of it is undone, the last
 ///    card first, and compared.
@@ -400,10 +412,12 @@ pub unsafe fn launch(bs: &BootServices, out: &mut Out, cards: &[Open], os: Os, k
     let shown = unsafe { screens(bs, out, spans) };
 
     for (o, s) in cards.iter().zip(state.iter_mut()) {
-        let Some(slot) = cfg(o.card.bridge.io, 0x3c).filter(|v| v & RESET == 0) else {
-            return Ended::Untouched("the slot's control register could not be read");
-        };
-        s.slot = slot;
+        for (p, c) in o.card.ports().iter().zip(&mut s.controls) {
+            let Some(v) = cfg(p.dev.io, 0x3c).filter(|v| v & RESET == 0) else {
+                return Ended::Untouched("the slot's control register could not be read");
+            };
+            *c = v;
+        }
     }
     let _ = writeln!(out, "step: the USB driver is asked to let go");
     keep(out);
@@ -416,21 +430,17 @@ pub unsafe fn launch(bs: &BootServices, out: &mut Out, cards: &[Open], os: Os, k
             let _ = writeln!(out, "{}the firmware's USB driver let go of the card: status {status:#x}", tag(k));
             if status != 0 && status != NOT_FOUND {
                 for (o, s) in cards.iter().zip(state.iter()) {
-                    if cfg(o.card.bridge.io, 0x3c) != Some(s.slot) {
-                        cfg_write(o.card.bridge.io, 0x3c, s.slot);
-                    }
+                    control_back(&o.card, &s.controls);
                 }
                 return Ended::Untouched("the firmware's USB driver did not let go of the card");
             }
         }
     }
     for (k, (o, s)) in cards.iter().zip(state.iter()).enumerate() {
-        let bridge = o.card.bridge.io;
+        let bridge = o.card.ports()[0].dev.io;
         let after = cfg(bridge, 0x3c);
-        if after != Some(s.slot) {
-            cfg_write(bridge, 0x3c, s.slot);
-        }
-        let _ = writeln!(out, "{}old VGA addresses: {} at first, {} after that, {} now", tag(k), vga(Some(s.slot)), vga(after), vga(cfg(bridge, 0x3c)));
+        control_back(&o.card, &s.controls);
+        let _ = writeln!(out, "{}old VGA addresses: {} at first, {} after that, {} now", tag(k), vga(Some(s.controls[0])), vga(after), vga(cfg(bridge, 0x3c)));
     }
     // Read again: the USB driver may have turned its function off as it left.
     for s in state.iter_mut() {
@@ -506,7 +516,7 @@ pub unsafe fn launch(bs: &BootServices, out: &mut Out, cards: &[Open], os: Os, k
 /// As for [`launch`]; the timer work held.
 unsafe fn open(o: &Open, s: &mut Moving) {
     let (card, at, give, size) = (&o.card, o.at, o.give, o.size());
-    let (gpu, bridge) = (card.gpu.io, card.bridge.io);
+    let gpu = &card.gpu;
     let movers = s.movers;
     let movers = &movers[..s.n];
     s.tried = true;
@@ -522,12 +532,12 @@ unsafe fn open(o: &Open, s: &mut Moving) {
     }
     decode(card, movers, false);
     if card.kind == Kind::Strap && !Card::lists(Some(card.sizes), give) {
-        cfg_write(gpu, SIZE_OVERRIDE, card.stock | 1 << 11 | (give - 6) << 7);
+        gpu.write(SIZE_OVERRIDE, card.stock | 1 << 11 | (give - 6) << 7);
     }
-    s.listed = cfg(gpu, card.sizes_at);
+    s.listed = gpu.read(card.sizes_at);
     if s.marked == MARK && Card::lists(s.listed, give) {
-        cfg_write(gpu, card.control_at, (card.control & !(0x3f << 8)) | give << 8);
-        s.got = bar1_size(gpu, (at as u32) | (card.lo & 0xf), (at >> 32) as u32);
+        gpu.write(card.control_at, (card.control & !(0x3f << 8)) | give << 8);
+        s.got = window_size(card, (at as u32) | (card.lo & 0xf), (at >> 32) as u32);
     }
     s.moved = s.got == Some(size);
     if s.moved {
@@ -536,7 +546,9 @@ unsafe fn open(o: &Open, s: &mut Moving) {
             cfg_write(m.io, m.off + 4, (m.new >> 32) as u32);
         }
         let low = (at as u32) >> 16 & 0xfff0 | (s.limit as u32) & 0xfff0_0000;
-        window_write(bridge, low, (at >> 32) as u32, (s.limit >> 32) as u32, o.up());
+        for p in card.ports().iter().rev() {
+            window_write(p.dev.io, low, (at >> 32) as u32, (s.limit >> 32) as u32, at >= p.window.base);
+        }
         decode(card, movers, true);
         // SAFETY: every BAR is at its new address, decoding on, the slot's window over them, the
         // firmware's page tables map them.
@@ -552,56 +564,57 @@ unsafe fn open(o: &Open, s: &mut Moving) {
     }
 }
 
-/// One card put back as the firmware left it (a card never tried: its slot's control register
+/// One card put back as the firmware left it (a card never tried: the control registers above it
 /// alone); whether all of it reads as it was.
 ///
 /// # Safety
 /// As for [`launch`]; the timer work held.
 unsafe fn close(o: &Open, s: &Moving) -> bool {
     let card = &o.card;
-    let (gpu, bridge) = (card.gpu.io, card.bridge.io);
+    let gpu = &card.gpu;
+    let bar = card.kind.bar().0;
     let movers = &s.movers[..s.n];
     if s.tried {
         decode(card, movers, false);
         if s.moved {
-            window_write(bridge, card.pref[0], card.pref[1], card.pref[2], !o.up());
+            for p in card.ports() {
+                window_write(p.dev.io, p.pref[0], p.pref[1], p.pref[2], o.at < p.window.base);
+            }
         }
-        cfg_write(gpu, card.control_at, card.control);
+        gpu.write(card.control_at, card.control);
     }
-    let own = if s.tried { bar1_size(gpu, card.lo, card.hi) } else { Some(card.own_size) };
+    let own = if s.tried { window_size(card, card.lo, card.hi) } else { Some(card.own_size) };
     if s.tried {
         for m in movers {
             cfg_write(m.io, m.off, m.lo);
             cfg_write(m.io, m.off + 4, m.hi);
         }
         if card.kind == Kind::Strap {
-            cfg_write(gpu, SIZE_OVERRIDE, card.stock);
+            gpu.write(SIZE_OVERRIDE, card.stock);
         }
     }
-    if cfg(bridge, 0x3c) != Some(s.slot) {
-        cfg_write(bridge, 0x3c, s.slot);
-    }
+    control_back(card, &s.controls);
     if !s.tried {
-        return cfg(bridge, 0x3c) == Some(s.slot);
+        return control_same(card, &s.controls);
     }
     let strap = card.kind == Kind::Strap;
     let mut same = own == Some(card.own_size)
-        && [0x24, 0x28, 0x2c].iter().zip(&card.pref).all(|(&off, &v)| cfg(bridge, off) == Some(v))
-        && cfg(bridge, 0x3c) == Some(s.slot)
-        && cfg(gpu, card.control_at) == Some(card.control)
-        && (!strap || cfg(gpu, SIZE_OVERRIDE) == Some(card.stock))
-        && cfg(gpu, 0x14) == Some(card.lo)
-        && cfg(gpu, 0x18) == Some(card.hi);
+        && card.ports().iter().all(|p| [0x24, 0x28, 0x2c].iter().zip(&p.pref).all(|(&off, &v)| cfg(p.dev.io, off) == Some(v)))
+        && control_same(card, &s.controls)
+        && gpu.read(card.control_at) == Some(card.control)
+        && (!strap || gpu.read(SIZE_OVERRIDE) == Some(card.stock))
+        && gpu.read(bar) == Some(card.lo)
+        && gpu.read(bar + 4) == Some(card.hi);
     for m in movers {
         same &= cfg(m.io, m.off) == Some(m.lo) && cfg(m.io, m.off + 4) == Some(m.hi);
     }
     if same {
-        for m in movers.iter().filter(|m| m.io != gpu) {
+        for m in movers.iter().filter(|m| m.io != gpu.io) {
             command_write(m.io, m.command);
         }
-        command_write(gpu, card.command);
+        command_write(gpu.io, card.command);
         if !s.there() {
-            // SAFETY: BAR1 and the window are at home again.
+            // SAFETY: the card's memory and the window are at home again.
             unsafe { poke(card.home(), s.under) };
         }
     }

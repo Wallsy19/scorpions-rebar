@@ -4,7 +4,7 @@
 
 use crate::card::Card;
 use crate::cpu::{amd_config, amd_processor, intel_processor, mapped, memory_type, msr, physical_bits};
-use crate::pc::{FOUR_GB, Pc, Range, Ranges, bars, bridge_window, cfg};
+use crate::pc::{Dev, FOUR_GB, Pc, Range, Ranges, bars, bridge_window, cfg};
 use crate::report::{Hex, Out, Size};
 use crate::uefi::BootServices;
 use core::fmt::Write;
@@ -21,7 +21,18 @@ pub struct Map {
     ceiling: u64,
     /// The range an AMD processor passes on, read from its routing registers.
     amd: Option<Range>,
+    /// Where to look, the best part first, and how many parts there are.
+    parts: [Range; 2],
+    nparts: usize,
 }
+
+impl Map {
+    pub fn parts(&self) -> &[Range] {
+        &self.parts[..self.nparts]
+    }
+}
+
+const ALL: Range = Range { base: 0, limit: u64::MAX };
 
 /// `taken`: the places other cards' windows get at this start.
 ///
@@ -29,15 +40,17 @@ pub struct Map {
 /// `bs` is the firmware's, `pc` and `card` what it showed.
 pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken: &[Range]) -> Result<Map, &'static str> {
     let _ = writeln!(out, "\n== Addresses above 4 GB ==");
-    let mut m = Map { used: Ranges::NONE, known: Ranges::NONE, floor: pc.memory_end.max(FOUR_GB), ceiling: 0, amd: None };
+    let mut m = Map { used: Ranges::NONE, known: Ranges::NONE, floor: pc.memory_end.max(FOUR_GB), ceiling: 0, amd: None, parts: [ALL; 2], nparts: 1 };
     let bits = physical_bits().clamp(36, 47);
     m.ceiling = (1 << bits) - 1;
     for r in pc.kept.list().iter().chain(taken) {
         m.used.push(*r);
     }
     // The windows of the other bridges and the BARs of every function that is not on the card.
-    for d in pc.functions().iter().filter(|d| d.seg == card.gpu.seg && d.bus != card.gpu.bus) {
-        if d.is_bridge() && d.io != card.bridge.io && let Some(w) = bridge_window(d.io).filter(|w| w.limit >= FOUR_GB) {
+    // (The bridges on the card have nothing above 4 GB but their windows: card.rs looked.)
+    let own = |d: &Dev| card.ports()[1..].iter().any(|p| p.dev.io == d.io);
+    for d in pc.functions().iter().filter(|d| d.seg == card.gpu.seg && d.bus != card.gpu.bus && !own(d)) {
+        if d.is_bridge() && !card.is_port(d.io) && let Some(w) = bridge_window(d.io).filter(|w| w.limit >= FOUR_GB) {
             m.used.push(w);
             m.known.push(w);
         }
@@ -78,6 +91,14 @@ pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken:
                 m.floor = top;
             }
         }
+    }
+    if intel_processor() && bits == 36 && let Some(last) = m.known.list().iter().map(|r| r.limit).max() {
+        // Boards of that time give Windows the addresses from the end of memory to the last one the
+        // firmware handed out, and none after it: a card there gets Code 12 (ReBarLab found this on
+        // an H61 board). The rest only if nothing fits before.
+        m.parts[0] = Range { base: m.floor, limit: last | 0xf_ffff };
+        m.nparts = 2;
+        let _ = writeln!(out, "an older Intel processor: first between {:#x} and {:#x}", m.parts[0].base, m.parts[0].limit);
     }
     let _ = writeln!(out, "memory ends at {:#x}; the processor has {bits} address bits", m.floor);
     for r in m.used.list() {
@@ -130,8 +151,9 @@ fn amd_range(out: &mut Out, pc: &Pc, card: &Card) -> Option<Range> {
     found
 }
 
-/// The best free place for a window of `1 MB << give` with [`BEHIND`] after it.
-pub fn choose(out: &mut Out, m: &Map, card: &Card, give: u32) -> Option<u64> {
+/// The best free place for a window of `1 MB << give` with [`BEHIND`] after it, inside `part` (one of
+/// [`Map::parts`]).
+pub fn choose(out: &mut Out, m: &Map, card: &Card, give: u32, part: Range) -> Option<u64> {
     let size = (1u64 << 20) << give;
     let mut told = 0;
     let mut good = |at: u64, within: Range| -> bool {
@@ -148,7 +170,6 @@ pub fn choose(out: &mut Out, m: &Map, card: &Card, give: u32) -> Option<u64> {
         }
         reach && plain
     };
-    let all = Range { base: 0, limit: u64::MAX };
     let mut found = None;
     if let Some(r) = m.amd {
         // From the top down, away from what the firmware hands out next.
@@ -169,7 +190,7 @@ pub fn choose(out: &mut Out, m: &Map, card: &Card, give: u32) -> Option<u64> {
             let start = r.base & !(size - 1);
             for step in 0..=8u64 {
                 for at in [start.checked_add(step * size), start.checked_sub(step * size)].into_iter().flatten() {
-                    if good(at, all) {
+                    if good(at, part) {
                         found = Some(at);
                         break 'all;
                     }

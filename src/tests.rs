@@ -70,16 +70,41 @@ pub mod model {
         pub rebar_at: u32,
         pub no_size: bool,
         pub dead: bool,
+        pub radeon: Option<Radeon>,
+    }
+
+    /// What an AMD card has besides: the bridges it carries itself (at the slot, at the chip), and
+    /// where its registers say how much memory it has.
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct Radeon {
+        pub up: Option<usize>,
+        pub down: Option<usize>,
+        pub memory_at: u64,
+        /// What it says there instead.
+        pub says: Option<u32>,
     }
 
     impl Gpu {
-        /// Where BAR1's entry of the card's Resizable BAR capability lists its sizes, and its
-        /// control.
+        /// Where the big window's entry of the card's Resizable BAR capability lists its sizes, and
+        /// its control: BAR0's, the first, on AMD's cards; BAR1's, the second, on NVIDIA's.
         pub fn sizes_at(&self) -> u32 {
-            if self.native.is_some() { self.rebar_at + 0xc } else { 0xbbc }
+            match (self.radeon, self.native) {
+                (Some(_), _) => self.rebar_at + 4,
+                (None, Some(_)) => self.rebar_at + 0xc,
+                (None, None) => 0xbbc,
+            }
         }
         pub fn control_at(&self) -> u32 {
             self.sizes_at() + 4
+        }
+        /// Where the big window's BAR is.
+        pub fn bar(&self) -> u32 {
+            if self.radeon.is_some() { 0x10 } else { 0x14 }
+        }
+        /// The bridges above it, the slot's first.
+        pub fn ports(&self) -> Vec<usize> {
+            let r = self.radeon.unwrap_or_default();
+            [Some(self.slot), r.up, r.down].into_iter().flatten().collect()
         }
     }
 
@@ -111,8 +136,17 @@ pub mod model {
         /// BAR capability is. `None`: a Turing card.
         pub native: Option<u32>,
         pub rebar_at: u32,
+        /// An AMD card.
+        pub radeon: Option<Radeon>,
         /// The cards after the first, whose are the fields above.
         pub more: Vec<Gpu>,
+        /// Where configuration space is in memory, if ACPI says so; and whether the firmware refuses
+        /// everything from 0x100 on, or shows ones there.
+        pub config: Option<u64>,
+        pub refuses_far: bool,
+        pub ones_far: bool,
+        /// ACPI is wrong by one bus.
+        pub config_off: bool,
         /// Tenths of a second to wait, then the key.
         pub keys: VecDeque<(u32, char)>,
         // Ways to fail.
@@ -191,12 +225,14 @@ pub mod model {
                 rebar_at: self.rebar_at,
                 no_size: self.no_size,
                 dead: self.dead,
+                radeon: self.radeon,
             };
             std::iter::once(first).chain(self.more.iter().copied()).collect()
         }
-        /// The card whose graphics function, USB controller or slot function `i` is, and its number.
+        /// The card whose graphics function, USB controller or bridge function `i` is, and its
+        /// number.
         pub fn card_of(&self, i: usize) -> Option<(usize, Gpu)> {
-            self.gpus().into_iter().enumerate().find(|(_, g)| g.gpu == i || g.slot == i || g.usb == Some(i))
+            self.gpus().into_iter().enumerate().find(|(_, g)| g.gpu == i || g.ports().contains(&i) || g.usb == Some(i))
         }
         /// The number of the card whose graphics function `i` is.
         fn gpu_number(&self, i: usize) -> Option<usize> {
@@ -221,14 +257,15 @@ pub mod model {
         /// The function and the offset in one of its BARs an address reaches, through a slot.
         fn reach(&self, at: u64) -> Option<(usize, u32, u64)> {
             for g in self.gpus() {
-                let slot = self.f[g.slot].window();
-                if !(slot.base <= at && at <= slot.limit) || (g.dead && at >= FOUR_GB) {
+                // Through every bridge above it.
+                let passed = g.ports().iter().all(|&p| self.f[p].window().holds(&Range { base: at, limit: at }));
+                if !passed || (g.dead && at >= FOUR_GB) {
                     continue;
                 }
                 for i in [Some(g.gpu), g.usb].into_iter().flatten() {
                     let f = &self.f[i];
                     for &(off, size) in &f.bars {
-                        let size = if i == g.gpu && off == 0x14 { self.bar1_size_of(&g) } else { size };
+                        let size = if i == g.gpu && off == g.bar() { self.bar1_size_of(&g) } else { size };
                         let base = f.bar(off);
                         if f.on() && base <= at && at < base + size {
                             return Some((i, off, at - base));
@@ -246,7 +283,8 @@ pub mod model {
                     if v >> 11 & 1 == 1 && !g.no_size { (v >> 7 & 0xf) + 6 } else { 8 }
                 }
             };
-            (6..=top).fold(0, |s, k| s | 1 << (k + 4))
+            let least = if g.radeon.is_some() { 8 } else { 6 };
+            (least..=top).fold(0, |s, k| s | 1 << (k + 4))
         }
     }
 
@@ -275,6 +313,26 @@ pub mod model {
             Some(m.fabric.get(&off).copied().unwrap_or(0))
         })
     }
+    /// The function configuration space has at an address in memory, and the offset in it.
+    fn in_config(m: &M, at: u64) -> (Option<usize>, u32) {
+        let o = at.checked_sub(m.config.expect("configuration space in memory")).expect("an address in it");
+        assert!(o < 256 << 20 && o % 4 == 0, "{at:#x} is not in configuration space");
+        let place = ((o >> 20) as usize + usize::from(m.config_off), (o >> 15 & 31) as usize, (o >> 12 & 7) as usize);
+        (m.f.iter().position(|f| f.at == place), (o & 0xfff) as u32)
+    }
+    pub unsafe fn config_peek(at: u64) -> u32 {
+        with(|m| match in_config(m, at) {
+            (Some(i), off) => shows(m, i, off),
+            (None, _) => u32::MAX,
+        })
+    }
+    pub unsafe fn config_poke(at: u64, v: u32) {
+        with(|m| {
+            let (i, off) = in_config(m, at);
+            assert!(off >= 0x100, "the firmware shows {off:#x} itself");
+            takes(m, i.expect("a function there"), 2, off, v);
+        });
+    }
     pub fn page_entry_maps(at: u64) -> bool {
         with(|m| at < m.pages_end && m.hole.is_none_or(|h| at < h.base || at > h.limit))
     }
@@ -284,7 +342,7 @@ pub mod model {
                 m.bad.push(format!("read {at:#x} with the firmware's timer work going on"));
             }
             match m.reach(at) {
-                Some((i, 0x14, o)) if m.gpu_number(i).is_some() => {
+                Some((i, off, o)) if m.gpu_number(i).is_some_and(|k| m.gpus()[k].bar() == off) => {
                     let k = m.gpu_number(i).unwrap();
                     if o < 256 << 20 { m.memory.get(&M::key(k, o)).copied().unwrap_or(0) } else { 0xbad0_acf0 }
                 }
@@ -300,12 +358,28 @@ pub mod model {
     }
     pub unsafe fn poke(at: u64, v: u32) {
         with(|m| match m.reach(at) {
-            Some((i, 0x14, o)) if m.gpu_number(i).is_some() => {
+            Some((i, off, o)) if m.gpu_number(i).is_some_and(|k| m.gpus()[k].bar() == off) => {
                 let k = m.gpu_number(i).unwrap();
                 m.memory.insert(M::key(k, o), v);
             }
             _ => m.bad.push(format!("write {at:#x}, where the card's memory is not")),
         })
+    }
+
+    /// What function `i` has at `off` in its configuration space.
+    fn shows(m: &M, i: usize, off: u32) -> u32 {
+        let f = &m.f[i];
+        let raw = f.cfg.get(&off).copied().unwrap_or(0);
+        let Some(g) = m.gpu_number(i).map(|k| m.gpus()[k]) else { return raw };
+        let bar = g.bar();
+        if off == g.sizes_at() {
+            m.sizes(&g)
+        } else if off == bar || off == bar + 4 {
+            let both = (u64::from(f.cfg[&(bar + 4)]) << 32 | u64::from(f.cfg[&bar])) & !(m.bar1_size_of(&g) - 1);
+            if off == bar { both as u32 | 0xc } else { (both >> 32) as u32 }
+        } else {
+            raw
+        }
     }
 
     // The PCI functions: `rom_size` holds a function's number.
@@ -316,23 +390,11 @@ pub mod model {
         assert_eq!((w, n, off % 4), (2, 1, 0));
         let v = with(|m| {
             let i = who(io);
-            let f = &m.f[i];
             // AMD's fabric function is not PCI Express: the firmware refuses these.
-            if f.at == (0, 0x18, 0) && off >= 0x100 {
+            if off >= 0x100 && (m.f[i].at == (0, 0x18, 0) || m.refuses_far) {
                 return None;
             }
-            let raw = f.cfg.get(&off).copied().unwrap_or(0);
-            Some(match m.gpu_number(i).map(|k| m.gpus()[k]) {
-                Some(g) => match off {
-                    o if o == g.sizes_at() => m.sizes(&g),
-                    0x14 | 0x18 => {
-                        let both = (u64::from(f.cfg[&0x18]) << 32 | u64::from(f.cfg[&0x14])) & !(m.bar1_size_of(&g) - 1);
-                        if off == 0x14 { both as u32 | 0xc } else { (both >> 32) as u32 }
-                    }
-                    _ => raw,
-                },
-                None => raw,
-            })
+            Some(if off >= 0x100 && m.ones_far { u32::MAX } else { shows(m, i, off) })
         });
         match v {
             Some(v) => unsafe { *p.cast::<u32>() = v },
@@ -344,79 +406,92 @@ pub mod model {
         assert_eq!(n, 1);
         let v = if w == 1 { u32::from(unsafe { *p.cast::<u16>() }) } else { unsafe { *p.cast::<u32>() } };
         with(|m| {
-            m.writes += 1;
-            let i = who(io);
-            let card = m.card_of(i).map(|(_, g)| g);
-            let slot_control = card.is_some_and(|g| g.slot == i) && off == 0x3c;
-            if m.tpl != 16 && !slot_control {
-                m.bad.push(format!("function {i} register {off:#x} written with the timer work going on"));
+            if off >= 0x100 && (m.refuses_far || m.ones_far) {
+                m.bad.push(format!("register {off:#x} written the way the firmware refuses"));
             }
-            let on = card.is_some_and(|g| m.f[g.gpu].on() || g.usb.is_some_and(|u| m.f[u].on()));
-            if off == 4 {
-                assert_eq!(w, 1, "the status beside the command must not be written");
-                let old = m.f[i].cfg[&4] & 0xffff_0000;
-                m.f[i].cfg.insert(4, old | v);
-                return;
-            }
-            if on && !slot_control {
-                m.bad.push(format!("function {i} register {off:#x} written while the card answers"));
-            }
-            let Some(g) = card else {
-                m.bad.push(format!("another device ({:?}) written", m.f[i].at));
-                return;
-            };
-            if i == g.slot {
-                match off {
-                    0x24 => {
-                        m.f[i].cfg.insert(off, v & 0xfff0_fff0 | 0x1_0001);
-                    }
-                    0x28 | 0x2c | 0x3c => {
-                        if off == 0x3c && v & 1 << 22 != 0 {
-                            m.bad.push("the slot was reset".into());
-                        }
-                        m.f[i].cfg.insert(off, v);
-                    }
-                    _ => m.bad.push(format!("the slot's register {off:#x} written")),
-                }
-                let r = m.f[i].window();
-                if r.base <= r.limit {
-                    m.opened.push((i, r));
-                }
-            } else {
-                let bar = m.f[i].bars.iter().any(|&(o, _)| o == off || o + 4 == off);
-                match off {
-                    0x610 if i == g.gpu && g.native.is_none() => {
-                        if v & !0xf80 != 0x1001 {
-                            m.bad.push(format!("0x610 = {v:#x}: more than its size bits"));
-                        }
-                        if !(m.stuck && v >> 11 & 1 == 0) {
-                            m.f[i].cfg.insert(off, v);
-                        }
-                    }
-                    o if i == g.gpu && o == g.control_at() => {
-                        let size = v >> 8 & 0x3f;
-                        if m.sizes(&g) >> (size + 4) & 1 == 0 {
-                            m.bad.push(format!("size {size} asked for, which the card does not list"));
-                        }
-                        let old = m.f[i].cfg[&off] & !0x3f00;
-                        m.f[i].cfg.insert(off, old | v & 0x3f00);
-                    }
-                    _ if bar => {
-                        if Some(i) == g.usb && !m.gone.contains(&i) {
-                            m.bad.push("the USB controller moved under its driver".into());
-                        }
-                        let low = m.f[i].bars.iter().any(|&(o, _)| o == off);
-                        m.f[i].cfg.insert(off, if low { v & 0xffff_fff0 | 0xc } else { v });
-                    }
-                    _ => m.bad.push(format!("the card's register {off:#x} written")),
-                }
-            }
+            takes(m, who(io), w, off, v);
         });
         0
+    }
+    /// `v` into function `i`'s configuration space at `off`.
+    fn takes(m: &mut M, i: usize, w: u32, off: u32, v: u32) {
+        m.writes += 1;
+        let card = m.card_of(i).map(|(_, g)| g);
+        let slot_control = card.is_some_and(|g| g.ports().contains(&i)) && off == 0x3c;
+        if m.tpl != 16 && !slot_control {
+            m.bad.push(format!("function {i} register {off:#x} written with the timer work going on"));
+        }
+        let on = card.is_some_and(|g| m.f[g.gpu].on() || g.usb.is_some_and(|u| m.f[u].on()));
+        if off == 4 {
+            assert_eq!(w, 1, "the status beside the command must not be written");
+            let old = m.f[i].cfg[&4] & 0xffff_0000;
+            m.f[i].cfg.insert(4, old | v);
+            return;
+        }
+        if on && !slot_control {
+            m.bad.push(format!("function {i} register {off:#x} written while the card answers"));
+        }
+        let Some(g) = card else {
+            m.bad.push(format!("another device ({:?}) written", m.f[i].at));
+            return;
+        };
+        if g.ports().contains(&i) {
+            match off {
+                0x24 => {
+                    m.f[i].cfg.insert(off, v & 0xfff0_fff0 | 0x1_0001);
+                }
+                0x28 | 0x2c | 0x3c => {
+                    if off == 0x3c && v & 1 << 22 != 0 {
+                        m.bad.push("the slot was reset".into());
+                    }
+                    m.f[i].cfg.insert(off, v);
+                }
+                _ => m.bad.push(format!("the slot's register {off:#x} written")),
+            }
+            let r = m.f[i].window();
+            if r.base <= r.limit {
+                m.opened.push((i, r));
+            }
+        } else {
+            let bar = m.f[i].bars.iter().any(|&(o, _)| o == off || o + 4 == off);
+            match off {
+                0x610 if i == g.gpu && g.native.is_none() => {
+                    if v & !0xf80 != 0x1001 {
+                        m.bad.push(format!("0x610 = {v:#x}: more than its size bits"));
+                    }
+                    if !(m.stuck && v >> 11 & 1 == 0) {
+                        m.f[i].cfg.insert(off, v);
+                    }
+                }
+                o if i == g.gpu && o == g.control_at() => {
+                    let size = v >> 8 & 0x3f;
+                    if m.sizes(&g) >> (size + 4) & 1 == 0 {
+                        m.bad.push(format!("size {size} asked for, which the card does not list"));
+                    }
+                    let old = m.f[i].cfg[&off] & !0x3f00;
+                    m.f[i].cfg.insert(off, old | v & 0x3f00);
+                }
+                _ if bar => {
+                    if Some(i) == g.usb && !m.gone.contains(&i) {
+                        m.bad.push("the USB controller moved under its driver".into());
+                    }
+                    let low = m.f[i].bars.iter().any(|&(o, _)| o == off);
+                    m.f[i].cfg.insert(off, if low { v & 0xffff_fff0 | 0xc } else { v });
+                }
+                _ => m.bad.push(format!("the card's register {off:#x} written")),
+            }
+        }
     }
     pub unsafe extern "efiapi" fn mem_read(io: *mut PciIo, _w: u32, bar: u8, off: u64, _n: usize, p: *mut c_void) -> Status {
         let v = with(|m| {
             let g = m.gpu_number(who(io)).map(|k| m.gpus()[k]).expect("only a card's BAR0 is read");
+            if let Some(r) = g.radeon {
+                // The firmware counts AMD's BARs from the card's own: BAR5 is the fourth here.
+                let f = &m.f[g.gpu];
+                assert_eq!((f.bars[usize::from(bar)].0, off), (0x24, r.memory_at), "only the memory size is read there");
+                assert!(f.on(), "the card's registers read while it does not answer");
+                return if m.register_lies { u32::MAX } else { r.says.unwrap_or(g.card_mb as u32) };
+            }
             let at = if g.native.is_some() { 0x11_83a4 } else { 0x10_0ce0 };
             assert_eq!((bar, off), (0, at), "only the memory size is read there");
             if m.register_lies {
@@ -455,11 +530,21 @@ pub mod model {
         let found = with(|m| {
             let i = who(io);
             let f = &m.f[i];
+            // Real firmware (EDK2) also hands out a bridge's prefetchable window this way, as a fifth
+            // BAR, where it lies below 4 GB.
+            if bar == 4 && f.cfg[&0xc] >> 16 & 0x7f == 1 {
+                let w = f.window();
+                return (w.base <= w.limit && w.limit < FOUR_GB).then(|| (w.base, w.limit - w.base + 1, 0));
+            }
             let (off, size) = *f.bars.get(usize::from(bar))?;
-            Some((f.bar(off), size))
+            Some((f.bar(off), size, f.cfg[&off] & 1))
         });
-        let Some((base, size)) = found else { return 2 };
-        unsafe { *res = descriptors(&[(6, base, size)]) };
+        let Some((base, size, port)) = found else { return 2 };
+        unsafe {
+            *res = descriptors(&[(6, base, size)]);
+            // Memory, or I/O ports.
+            *(*res).cast::<u8>().add(3) = port as u8;
+        }
         0
     }
     pub unsafe extern "efiapi" fn root_windows(_rb: *mut RootBridgeIo, res: *mut *mut c_void) -> Status {
@@ -534,9 +619,12 @@ pub mod model {
             }
             m.usb_let_go += 1;
             m.gone.extend(g.usb);
-            // What the firmware of the first real PC does: the slot's VGA setting goes with it.
-            let v = m.f[g.slot].cfg[&0x3c] & !(1 << 19);
-            m.f[g.slot].cfg.insert(0x3c, v);
+            // What the firmware of the first real PC does: the slot's VGA setting goes with it. (Here
+            // that of every bridge above the card.)
+            for p in g.ports() {
+                let v = m.f[p].cfg[&0x3c] & !(1 << 19);
+                m.f[p].cfg.insert(0x3c, v);
+            }
             0
         })
     }
@@ -882,12 +970,17 @@ pub mod model {
                 let f = &m.f[g.gpu];
                 let big = m.bar1_size_of(g) > 256 << 20;
                 any_big |= big;
-                let (b, s) = (f.bar(0x14), m.bar1_size_of(g));
+                let (b, s) = (f.bar(g.bar()), m.bar1_size_of(g));
                 let slot = m.f[g.slot].window();
+                for &p in &g.ports()[1..] {
+                    if big && m.f[p].window() != slot {
+                        bad.push(format!("a bridge on the card passes {:x?} on, the slot {slot:x?}", m.f[p].window()));
+                    }
+                }
                 // Every window of the card inside the slot's, none over another, all answering.
                 let mut spans: Vec<Range> = vec![Range { base: b, limit: b + s - 1 }];
                 for i in [Some(g.gpu), g.usb].into_iter().flatten() {
-                    for &(off, size) in m.f[i].bars.iter().filter(|&&(off, _)| !(i == g.gpu && off == 0x14)) {
+                    for &(off, size) in m.f[i].bars.iter().filter(|&&(off, _)| !(i == g.gpu && off == g.bar())) {
                         let at = m.f[i].bar(off);
                         if m.f[i].cfg[&off] & 8 != 0 {
                             spans.push(Range { base: at, limit: at + size - 1 });
@@ -915,7 +1008,7 @@ pub mod model {
                     if slot.base < FOUR_GB || slot.base < m.memory_end {
                         bad.push(format!("the window {slot:x?} lies in memory"));
                     }
-                    for o in m.f.iter().enumerate().filter(|&(i, _)| i != g.gpu && i != g.slot && Some(i) != g.usb).map(|(_, o)| o) {
+                    for o in m.f.iter().enumerate().filter(|&(i, _)| i != g.gpu && !g.ports().contains(&i) && Some(i) != g.usb).map(|(_, o)| o) {
                         let mut taken: Vec<Range> = o.bars.iter().map(|&(off, z)| Range { base: o.bar(off), limit: o.bar(off) + z - 1 }).collect();
                         if o.cfg.get(&0xc).is_some_and(|h| h >> 16 & 0x7f == 1) && o.cfg[&0x24] & 1 == 1 {
                             taken.push(o.window());
@@ -1030,6 +1123,35 @@ pub mod model {
     }
 }
 
+/// ACPI's tables, saying that configuration space is at `config` in memory: the firmware's list has
+/// another table first, and so has ACPI's.
+fn acpi(config: u64) -> &'static [ConfigurationTable] {
+    fn keep(b: Vec<u8>) -> u64 {
+        Box::leak(b.into_boxed_slice()).as_ptr() as u64
+    }
+    fn table(name: &[u8; 4], rest: &[u8]) -> u64 {
+        let mut b = name.to_vec();
+        b.extend((36 + rest.len() as u32).to_le_bytes());
+        b.resize(36, 0);
+        b.extend(rest);
+        keep(b)
+    }
+    let mut mcfg = vec![0u8; 8];
+    // Segment 1 first, which is not ours.
+    for (base, segment) in [(0x9000_0000u64, 1u16), (config, 0)] {
+        mcfg.extend(base.to_le_bytes());
+        mcfg.extend(segment.to_le_bytes());
+        mcfg.extend([0, 0xff, 0, 0, 0, 0]);
+    }
+    let list: Vec<u8> = [table(b"FACP", &[0; 40]), table(b"MCFG", &mcfg)].iter().flat_map(|a| a.to_le_bytes()).collect();
+    let mut root = b"RSD PTR ".to_vec();
+    root.resize(24, 0);
+    root.extend(table(b"XSDT", &list).to_le_bytes());
+    root.resize(36, 0);
+    let entries = [(SIMPLE_FS, 0), (ACPI, keep(root))].map(|(guid, at)| ConfigurationTable { guid, at: at as *const _ });
+    Box::leak(Box::new(entries))
+}
+
 /// Runs the whole program on `m`, until Windows has the PC, it restarts, or it waits for a key that
 /// does not come. The PC before and after.
 fn boot(m: M) -> (M, M, u64) {
@@ -1086,6 +1208,7 @@ fn boot(m: M) -> (M, M, u64) {
                 (&raw mut (*run).set_variable).write(set_variable);
                 (&raw mut (*run).reset_system).write(reset);
             }
+            let tables = with(|m| m.config.map_or(&[][..], acpi));
             let vendor: &[u16] = Box::leak("Simulated".encode_utf16().chain([0]).collect::<Vec<_>>().into_boxed_slice());
             let st = SystemTable {
                 hdr: head(),
@@ -1110,6 +1233,8 @@ fn boot(m: M) -> (M, M, u64) {
                 std_err: std::ptr::null_mut(),
                 runtime: run,
                 boot,
+                tables: tables.len(),
+                table: tables.as_ptr(),
             };
             unsafe { crate::run(IMAGE as Handle, &st) };
             unreachable!("the program ends with a restart or with Windows");
@@ -1248,7 +1373,7 @@ fn pc(board: Board, card: (u32, &str, u64, bool)) -> M {
     gpu.bars.push((0x10, 16 << 20));
     bits64(&mut gpu, 0x14, b1, 256 << 20);
     bits64(&mut gpu, 0x1c, b1 + (256 << 20), 32 << 20);
-    for (o, v) in [(0x600, 0x9001_000b), (0x604, 0x0241_0001), (0x60c, 0x1801), (0x610, 0x1001), (0xbb0, 0x1_0015), (0xbc0, 0x801)] {
+    for (o, v) in [(0x100, 0x1_0002), (0x600, 0x9001_000b), (0x604, 0x0241_0001), (0x60c, 0x1801), (0x610, 0x1001), (0xbb0, 0x1_0015), (0xbc0, 0x801)] {
         gpu.cfg.insert(o, v);
     }
     let mut audio = fun((bus, 0, 1), 0x10f8_10de, 0x040300);
@@ -1376,6 +1501,160 @@ fn rtx_3080() -> (u32, &'static str, u64, u32, u32) {
     NATIVE[1]
 }
 
+/// AMD's cards: device id, name, memory in MB, the biggest size its capability lists
+/// (`1 MB << top`), the size it gets in MB: 2 GB where AMD's Windows driver breaks with 4.
+type Amd = (u32, &'static str, u64, u32, u64);
+const AMD: [Amd; 22] = [
+    (0x67df, "RX 580", 8192, 13, 8192),
+    (0x67df, "RX 570 4 GB", 4096, 12, 2048),
+    (0x67df, "RX 580 3 GB", 3072, 12, 2048),
+    (0x6fdf, "RX 580 2048SP", 8192, 13, 8192),
+    (0x67ef, "RX 460", 2048, 11, 2048),
+    (0x67ff, "RX 560", 4096, 12, 2048),
+    (0x699f, "RX 550", 2048, 11, 2048),
+    (0x687f, "RX Vega 56", 8192, 13, 8192),
+    (0x66af, "Radeon VII", 16384, 14, 16384),
+    (0x731f, "RX 5700 XT", 8192, 13, 8192),
+    (0x731f, "RX 5600 XT", 6144, 13, 8192),
+    (0x7340, "RX 5500 XT", 4096, 12, 4096),
+    (0x73bf, "RX 6800 XT", 16384, 14, 16384),
+    (0x73df, "RX 6700 XT", 12288, 14, 16384),
+    (0x73ff, "RX 6600", 8192, 13, 8192),
+    (0x743f, "RX 6400", 4096, 12, 4096),
+    (0x744c, "RX 7900 XTX", 24576, 15, 32768),
+    (0x747e, "RX 7800 XT", 16384, 14, 16384),
+    (0x7480, "RX 7600", 8192, 13, 8192),
+    (0x73f0, "RX 7600M XT", 8192, 13, 8192),
+    (0x7550, "RX 9070 XT", 16384, 14, 16384),
+    (0x7590, "RX 9060 XT", 8192, 13, 8192),
+];
+
+/// The card at function `gpu` (its sound right behind it) in the slot `slot` made an AMD card, with
+/// its own two bridges from Vega on: then the card's buses are `bus` to `bus + 2`.
+fn amd(m: &mut M, gpu: usize, slot: usize, card: Amd, bus: usize) -> Radeon {
+    let (id, ..) = card;
+    let polaris = (0x6700..0x6860).contains(&id) || id == 0x6fdf || id == 0x699f;
+    let (at, class) = (m.f[gpu].at, m.f[gpu].cfg[&8] >> 8);
+    let home = m.f[gpu].bar(0x14);
+    let limit = home + (258 << 20) - 1;
+    // Its registers lie where the NVIDIA card's were.
+    let registers = m.f[gpu].cfg[&0x10];
+    let on = if polaris { at } else { (bus + 2, 0, 0) };
+    let mut g = fun(on, id << 16 | 0x1002, class);
+    g.cfg.insert(4, 0x0010_0007);
+    bits64(&mut g, 0x10, home, 256 << 20);
+    bits64(&mut g, 0x18, home + (256 << 20), 2 << 20);
+    g.cfg.insert(0x20, 0xe001);
+    g.bars.push((0x20, 0x100));
+    g.cfg.insert(0x24, registers);
+    g.bars.push((0x24, 0x4_0000));
+    // Its capability third in the list; one entry on Polaris, two on the others (BAR0, BAR2).
+    let entries = if polaris { 1 } else { 2 };
+    for (o, v) in [(0x100, 0x1501_000b), (0x150, 0x2002_0001), (0x200, 0x2701_0015), (0x208, 8 << 8 | entries << 5), (0x270, 0x1_0019)] {
+        g.cfg.insert(o, v);
+    }
+    if entries == 2 {
+        g.cfg.insert(0x20c, 0x1ff << 5);
+        g.cfg.insert(0x210, 1 << 8 | 2);
+    }
+    m.f[gpu] = g;
+    let sound = m.f[gpu + 1].cfg[&0x10];
+    m.f[gpu + 1] = fun((on.0, 0, 1), 0xaaf0_1002, 0x040300);
+    m.f[gpu + 1].cfg.insert(0x10, sound | 4);
+    m.f[gpu + 1].cfg.insert(0x14, 0);
+    m.f[gpu + 1].bars.push((0x10, 0x4000));
+    let window = |f: &mut Fun| {
+        let w = bridge(f.at, f.cfg[&0], 0, Some((home, limit)));
+        for o in [0x24, 0x28, 0x2c] {
+            f.cfg.insert(o, w.cfg[&o]);
+        }
+    };
+    window(&mut m.f[slot]);
+    let mut r = Radeon { memory_at: if polaris { 0x5428 } else { 0x378c }, ..Radeon::default() };
+    if !polaris {
+        let ids = match id {
+            0x687f => (0x1470_1022, 0x1471_1022),
+            0x66af => (0x14a0_1002, 0x14a1_1002),
+            _ => (0x1478_1002, 0x1479_1002),
+        };
+        m.f[slot].cfg.insert(0x18, (bus as u32 + 2) << 16 | (bus as u32) << 8);
+        let vga = m.f[slot].cfg[&0x3c];
+        let mut up = bridge((bus, 0, 0), ids.0, bus as u32 + 1, Some((home, limit)));
+        up.cfg.insert(0x18, (bus as u32 + 2) << 16 | (bus as u32 + 1) << 8 | bus as u32);
+        // Registers of its own, below 4 GB.
+        up.cfg.insert(0x10, registers + (8 << 20));
+        up.bars.push((0x10, 0x4000));
+        let mut down = bridge((bus + 1, 0, 0), ids.1, bus as u32 + 2, Some((home, limit)));
+        for b in [&mut up, &mut down] {
+            b.cfg.insert(0x3c, vga);
+        }
+        m.f.extend([up, down]);
+        (r.up, r.down) = (Some(m.f.len() - 2), Some(m.f.len() - 1));
+        // From Navi 21 on, a USB controller: its window is below 4 GB and stays.
+        if id >= 0x73a0 {
+            let mut u = fun((on.0, 0, 2), 0x73a4_1002, 0x0c0330);
+            u.cfg.insert(0x10, registers + (9 << 20) + 4);
+            u.cfg.insert(0x14, 0);
+            u.bars.push((0x10, 1 << 20));
+            m.f.push(u);
+        }
+    }
+    r
+}
+
+/// The same PC with an AMD card.
+fn amd_pc(board: Board, card: Amd) -> M {
+    let (id, name, mb, top, _) = card;
+    let mut m = pc(board, (id, name, mb, false));
+    let (g, s) = (m.gpu, m.slot);
+    (m.radeon, m.native, m.rebar_at) = (Some(amd(&mut m, g, s, card, 0x10)), Some(top), 0x200);
+    // No old CSM screen in another BAR here.
+    if board == Board::RyzenLow {
+        m.screen_at = Some(m.f[g].bar(0x10));
+    }
+    m
+}
+
+/// The Intel H61 board (Core i7-3770, 36 address bits, 16 GB) on which ReBarLab gave an RX 570 its
+/// window, with the addresses of its published report. The firmware does not show registers from 0x100
+/// on. There Windows takes 0x41f000000-0x81effffff alone.
+fn h61() -> M {
+    let mut m = amd_pc(Board::IntelOld, AMD[1]);
+    let (home, end) = (0x8_0000_0000u64, 0x4_1f00_0000u64);
+    let mut host = fun((0, 0, 0), 0x0150_8086, 0x060000);
+    host.cfg.insert(0xa8, end as u32 | 1);
+    host.cfg.insert(0xac, (end >> 32) as u32);
+    let mut gpu = m.f[m.gpu].clone();
+    gpu.bars.clear();
+    bits64(&mut gpu, 0x10, home, 256 << 20);
+    bits64(&mut gpu, 0x18, home + (256 << 20), 2 << 20);
+    gpu.bars.extend([(0x20, 0x100), (0x24, 0x4_0000)]);
+    let sound = m.f[m.gpu + 1].clone();
+    let with = |at, id, class, bar: u64, size| {
+        let mut f = fun(at, id, class);
+        bits64(&mut f, 0x10, bar, size);
+        f
+    };
+    m.f = vec![
+        host,
+        bridge((0, 1, 0), 0x0151_8086, 1, Some((home, 0x8_101f_ffff))),
+        gpu,
+        sound,
+        with((0, 0x1b, 0), 0x1c20_8086, 0x040300, 0x8_1ef0_0000, 0x4000),
+        bridge((0, 0x1c, 3), 0x1c16_8086, 3, Some((0x8_1040_0000, 0x8_104f_ffff))),
+        with((3, 0, 0), 0x8168_10ec, 0x020000, 0x8_1040_0000, 0x4000),
+        bridge((0, 0x1c, 5), 0x1c1a_8086, 4, Some((0x8_1030_0000, 0x8_103f_ffff))),
+        with((4, 0, 0), 0x8136_10ec, 0x020000, 0x8_1030_0000, 0x4000),
+        with((0, 0x1f, 3), 0x1c22_8086, 0x0c0500, 0x8_1ef0_5000, 0x1000),
+    ];
+    (m.slot, m.gpu) = (1, 2);
+    m.roots = [(home, 0x8_104f_ffff), (0x8_1ef0_0000, 0x8_1ef0_5fff)].map(|(base, limit)| crate::pc::Range { base, limit }).to_vec();
+    m.memory_end = end;
+    m.screen_at = Some(home);
+    (m.refuses_far, m.config) = (true, Some(0xf800_0000));
+    m
+}
+
 /// The same PC with a second card in a second slot wired to the processor, as boards with two x8
 /// slots have it, the firmware's windows over both; only the first card's slot passes the old VGA
 /// addresses on.
@@ -1398,7 +1677,7 @@ fn two_pc(board: Board, first: (u32, &str, u64, bool), second: (u32, &str, u64, 
     gpu.bars.push((0x10, 16 << 20));
     bits64(&mut gpu, 0x14, b2, 256 << 20);
     bits64(&mut gpu, 0x1c, b2 + (256 << 20), 32 << 20);
-    for (o, v) in [(0x600, 0x9001_000b), (0x604, 0x0241_0001), (0x60c, 0x1801), (0x610, 0x1001), (0xbb0, 0x1_0015), (0xbc0, 0x801)] {
+    for (o, v) in [(0x100, 0x1_0002), (0x600, 0x9001_000b), (0x604, 0x0241_0001), (0x60c, 0x1801), (0x610, 0x1001), (0xbb0, 0x1_0015), (0xbc0, 0x801)] {
         gpu.cfg.insert(o, v);
     }
     let mut audio = fun((bus, 0, 1), 0x10f8_10de, 0x040300);
@@ -1432,7 +1711,7 @@ fn two_pc(board: Board, first: (u32, &str, u64, bool), second: (u32, &str, u64, 
 
 /// A family's name, as the screen shows it.
 fn family(id: u32) -> &'static str {
-    crate::card::family(id as u16).unwrap().name
+    crate::card::family(0x10de, id as u16).unwrap().name
 }
 
 /// The report the program saved on its stick.
@@ -1607,10 +1886,12 @@ fn normal_windows_and_the_report_change_nothing() {
 #[test]
 fn a_pc_it_does_not_know_is_left_alone_and_windows_starts_as_always() {
     type Change = fn(&mut M);
-    let ways: [(&str, Change, &str); 13] = [
+    let ways: [(&str, Change, &str); 15] = [
         ("a GTX 1080", |m| set(m, 0, 0x1b80_10de), "not from a series this program knows"),
         ("an H100 without a screen", |m| set(m, 0, 0x2331_10de), "not from a series this program knows"),
-        ("an AMD card", |m| set(m, 0, 0x73bf_1002), "no NVIDIA graphics card"),
+        ("AMD graphics inside the processor", |m| set(m, 0, 0x1638_1002), "not from a series this program knows"),
+        ("an R9 380", |m| set(m, 0, 0x6939_1002), "not from a series this program knows"),
+        ("an Intel card", |m| set(m, 0, 0x56a0_8086), "no NVIDIA or AMD graphics card"),
         ("no size register", |m| set(m, 0x60c, 0x1001), "does not have the size register"),
         ("another vendor block", |m| set(m, 0x604, 0x0241_0002), "does not have the size register"),
         ("no Resizable BAR entry", |m| set(m, 0xbb0, 0), "no Resizable BAR entry"),
@@ -1797,7 +2078,7 @@ fn every_newer_card_on_every_board_gets_its_window() {
                 assert!(shown(&after).contains("no free place") && after.writes == 0, "{name}\n{}", after.text);
                 continue;
             }
-            assert!(shown(&after).contains(&format!("Card: {}", crate::card::family(card.0 as u16).unwrap().name)), "{name}\n{}", after.text);
+            assert!(shown(&after).contains(&format!("Card: {}", family(card.0))), "{name}\n{}", after.text);
             let got = after.bar1_size() >> 20;
             let want = card.2.next_power_of_two();
             if board == Board::IntelOld && want > 8192 {
@@ -2266,7 +2547,8 @@ fn the_program_says_what_shim_asks_of_it() {
 
 #[test]
 fn the_newer_families_are_known_and_others_are_not() {
-    use crate::card::{Kind, family};
+    use crate::card::Kind;
+    let family = |id| crate::card::family(0x10de, id);
     for (id, kind) in [(0x1e89, Kind::Strap), (0x2187, Kind::Strap), (0x2204, Kind::Native), (0x2460, Kind::Native), (0x25ac, Kind::Native), (0x2685, Kind::Native), (0x28e1, Kind::Native), (0x2bb1, Kind::Native), (0x2c59, Kind::Native), (0x2d98, Kind::Native), (0x2f58, Kind::Native)] {
         assert_eq!(family(id).map(|f| f.kind), Some(kind), "{id:#x}");
     }
@@ -2460,4 +2742,313 @@ fn a_screen_on_the_second_card_moves_with_it() {
         assert_eq!(after.started, Some(1));
         assert_eq!(frame, after.f[g].bar(0x14), "{board:?}");
     }
+}
+
+// AMD.
+
+fn amd_name(id: u32) -> &'static str {
+    crate::card::family(0x1002, id as u16).unwrap().name
+}
+
+#[test]
+fn every_amd_card_on_every_board_gets_its_window() {
+    for board in BOARDS {
+        for card in AMD {
+            let (before, after, frame) = boot(amd_pc(board, card));
+            let name = format!("{board:?}, {}", card.1);
+            assert!(after.bad.is_empty(), "{name}: {:#?}\n{}", after.bad, after.text);
+            assert_eq!(after.started, Some(1), "{name}: Windows did not start\n{}", after.text);
+            assert!(shown(&after).contains(&format!("Card: {}, {} MB", amd_name(card.0), card.2)), "{name}\n{}", after.text);
+            let (got, want) = (after.bar1_size() >> 20, card.4);
+            // 36 address bits are 64 GB for everything.
+            if board == Board::IntelOld && want > 8192 {
+                assert!(got >= want / 4, "{name}: {got} MB\n{}", report(&after));
+            } else {
+                assert_eq!(got, want, "{name}\n{}", report(&after));
+            }
+            assert!(!after.f[after.gpu].cfg.contains_key(&0x610) && after.usb_let_go == 0, "{name}");
+            if board != Board::IntelLaptop {
+                assert_eq!(frame, after.f[after.gpu].bar(0x10), "{name}: the screen's address");
+            }
+            // Only the older ones need a setting in Windows, and the screen says so.
+            assert_eq!(shown(&after).contains("only after a setting in Windows"), card.0 < 0x7000, "{name}\n{}", after.text);
+            steps_stay_inside(&before, &after);
+        }
+    }
+}
+
+#[test]
+fn an_amd_card_gets_only_a_size_it_lists() {
+    // Some RX 5600 XT list 1 GB at most, though they have 6: 1 GB.
+    let (_, after, _) = boot(amd_pc(Board::RyzenHigh, (0x731f, "RX 5600 XT", 6144, 10, 0)));
+    clean(&after);
+    assert_eq!(after.bar1_size(), 1 << 30, "{}", after.text);
+    // It does not say its memory: the biggest it lists, but not 4 GB on an RX 500.
+    for (card, gb) in [(AMD[0], 8), (AMD[1], 2), (AMD[11], 4), (AMD[16], 32)] {
+        let mut m = amd_pc(Board::Intel, card);
+        m.register_lies = true;
+        let (_, after, _) = boot(m);
+        clean(&after);
+        assert_eq!(after.bar1_size(), gb << 30, "{}: {}", card.1, after.text);
+    }
+    // Garbage in the upper half of an RX 500's register, as Linux knows it.
+    let mut m = amd_pc(Board::Intel, AMD[0]);
+    m.radeon.as_mut().unwrap().says = Some(0x1f03_2000);
+    let (_, after, _) = boot(m);
+    clean(&after);
+    assert!(shown(&after).contains("8192 MB of memory") && after.bar1_size() == 8 << 30, "{}", after.text);
+    // No size above 256 MB, or no capability: left alone.
+    let mut m = amd_pc(Board::Intel, AMD[14]);
+    m.native = Some(8);
+    let mut none = amd_pc(Board::Intel, AMD[14]);
+    let g = none.gpu;
+    none.f[g].cfg.insert(0x150, 0x2_0001);
+    for (m, says) in [(m, crate::card::SMALL), (none, "no Resizable BAR entry for its big window")] {
+        let (before, after, frame) = boot(m);
+        clean(&after);
+        assert!(shown(&after).contains(says), "{}", after.text);
+        assert_eq!((after.writes, after.started), (0, Some(1)));
+        untouched(&before, &after, frame);
+    }
+}
+
+#[test]
+fn an_amd_card_that_fails_puts_everything_back() {
+    // An RX 580 right in the slot, an RX 6800 XT behind its own two bridges.
+    for board in BOARDS {
+        for card in [AMD[0], AMD[12]] {
+            for dead in [false, true] {
+                // With the card above 4 GB already a dead address cannot be told from its own.
+                if dead && board != Board::RyzenLow {
+                    continue;
+                }
+                let mut m = amd_pc(board, card);
+                (m.dead, m.comes_back) = (dead, !dead);
+                let (before, after, frame) = boot(m);
+                let name = format!("{board:?}, {}", card.1);
+                assert!(after.bad.is_empty(), "{name}: {:#?}\n{}", after.bad, after.text);
+                let says = if dead { "did not answer at the new address" } else { "Windows did not start" };
+                assert!(shown(&after).contains(says) && shown(&after).contains("Everything was put back"), "{name}:\n{}", after.text);
+                assert!(!after.opened.is_empty(), "{name}: nothing was tried");
+                untouched(&before, &after, frame);
+                assert!(after.parts[0].files.contains_key(FAILED_FILE));
+            }
+        }
+    }
+}
+
+#[test]
+fn an_amd_cards_usb_controller_in_the_window_moves_with_it() {
+    // Its driver is asked to let go first; the VGA setting of all three bridges stays as it was.
+    for board in BOARDS {
+        for fails in [false, true] {
+            let mut m = amd_pc(board, AMD[12]);
+            let at = m.f[m.gpu].bar(0x18) + (2 << 20);
+            let usb = m.f.iter().position(|f| f.cfg[&0] == 0x73a4_1002).unwrap();
+            m.f[usb].bars.clear();
+            bits64(&mut m.f[usb], 0x10, at, 1 << 20);
+            let limit = at + (1 << 20) - 1;
+            let ports = m.gpus()[0].ports();
+            for &p in &ports {
+                let v = m.f[p].cfg[&0x24] & 0xffff | limit as u32 & 0xfff0_0000 | 0x1_0000;
+                m.f[p].cfg.insert(0x24, v);
+            }
+            (m.usb, m.comes_back) = (Some(usb), fails);
+            let (before, after, frame) = boot(m);
+            assert!(after.bad.is_empty(), "{board:?}: {:#?}\n{}", after.bad, after.text);
+            assert_eq!((after.usb_let_go, after.started), (1, Some(1)), "{board:?}\n{}", after.text);
+            for &p in &ports {
+                assert_eq!(after.f[p].cfg[&0x3c], before.f[p].cfg[&0x3c], "{board:?}: a bridge's control register");
+            }
+            if fails {
+                untouched(&before, &after, frame);
+            } else {
+                assert!(after.big_when_started && after.f[usb].bar(0x10) != at, "{board:?}\n{}", after.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_amd_card_changes_nothing_for_normal_and_the_report() {
+    for card in [AMD[1], AMD[14]] {
+        for key in ['n', 'r'] {
+            let (before, after, frame) = boot(M { keys: VecDeque::from([(3, key)]), ..amd_pc(Board::RyzenHigh, card) });
+            clean(&after);
+            assert_eq!(after.writes, 0);
+            untouched(&before, &after, frame);
+            assert_eq!(after.started, (key == 'n').then_some(1));
+        }
+    }
+}
+
+#[test]
+fn an_amd_card_whose_board_gave_the_window_already_is_left_alone() {
+    for board in BOARDS {
+        for card in [AMD[0], AMD[1], AMD[13]] {
+            let (_, m, frame) = boot(amd_pc(board, card));
+            let mut m = M { tpl: 4, started: None, loaded: None, writes: 0, text: String::new(), opened: vec![], keys: VecDeque::new(), ..m };
+            m.screen_at = m.screen_at.map(|_| frame);
+            let (before, after, frame) = boot(m);
+            clean(&after);
+            assert!(shown(&after).contains("Resizable BAR is on already"), "{board:?}, {}: {}", card.1, after.text);
+            assert_eq!((after.writes, after.started), (0, Some(1)));
+            untouched(&before, &after, frame);
+        }
+    }
+}
+
+#[test]
+fn only_the_bridges_known_to_be_on_the_card_count() {
+    type Change = fn(&mut M);
+    let ways: [(&str, Change, &str); 7] = [
+        ("a bridge on the card with its window elsewhere", |m| {
+            let down = m.radeon.unwrap().down.unwrap();
+            let (at, id) = (m.f[down].at, m.f[down].cfg[&0]);
+            m.f[down] = bridge(at, id, at.0 as u32 + 1, Some((0x7f_d000_0000, 0x7f_d01f_ffff)));
+        }, "not where the slot's window is"),
+        ("a riser with a switch", |m| ids(m, 0x8747_10b5, 0x8747_10b5), "behind a second bridge"),
+        ("a pair that does not belong together", |m| ids(m, 0x1478_1002, 0x1471_1022), "behind a second bridge"),
+        ("the same numbers from another maker", |m| ids(m, 0x1478_10b5, 0x1479_10b5), "behind a second bridge"),
+        ("something else beside the card's bridge", |m| m.f.push(fun((0x11, 1, 0), 0x8168_10ec, 0x020000)), "behind a second bridge"),
+        ("a chipset slot", |m| {
+            let s = m.slot;
+            m.f[s].at = (3, 0, 0);
+            m.f.push(bridge((0, 1, 3), 0x43c6_1022, 3, None));
+        }, "behind a second bridge"),
+        ("a bridge's own registers in the window", |m| {
+            let (g, up) = (m.gpu, m.radeon.unwrap().up.unwrap());
+            let at = m.f[g].bar(0x18) + (1 << 20);
+            m.f[up].bars.clear();
+            bits64(&mut m.f[up], 0x10, at, 0x4000);
+        }, "cannot move"),
+    ];
+    fn ids(m: &mut M, up: u32, down: u32) {
+        let r = m.radeon.unwrap();
+        m.f[r.up.unwrap()].cfg.insert(0, up);
+        m.f[r.down.unwrap()].cfg.insert(0, down);
+    }
+    for (name, change, says) in ways {
+        let mut m = amd_pc(Board::RyzenHigh, AMD[14]);
+        change(&mut m);
+        let (before, after, frame) = boot(m);
+        clean(&after);
+        assert!(shown(&after).contains(says), "{name}:\n{}", after.text);
+        assert_eq!((after.writes, after.started), (0, Some(1)), "{name}");
+        untouched(&before, &after, frame);
+    }
+    // An NVIDIA card or an RX 500 behind the same two bridges is not one of those cards.
+    let mut m = amd_pc(Board::RyzenHigh, AMD[14]);
+    let g = m.gpu;
+    m.f[g].cfg.insert(0, 0x67df_1002);
+    m.radeon.as_mut().unwrap().memory_at = 0x5428;
+    let (before, after, frame) = boot(m);
+    clean(&after);
+    assert!(shown(&after).contains("behind a second bridge"), "{}", after.text);
+    untouched(&before, &after, frame);
+}
+
+#[test]
+fn the_board_rebarlab_used_gets_what_it_got_there() {
+    // An RX 570 4 GB: 2 GB at the address where Windows took it.
+    let (before, after, frame) = boot(h61());
+    clean(&after);
+    assert_eq!(after.started, Some(1), "{}", after.text);
+    let g = &after.f[after.gpu];
+    assert_eq!((after.bar1_size(), g.bar(0x10), frame), (2 << 30, 0x7_8000_0000, 0x7_8000_0000), "{}", report(&after));
+    let w = after.f[after.slot].window();
+    assert!(w.base >= 0x4_1f00_0000 && w.limit <= 0x8_1eff_ffff, "Windows does not take {w:x?}");
+    steps_stay_inside(&before, &after);
+    // 8 GB of memory: 8 GB, there as well.
+    let mut m = h61();
+    (m.card_mb, m.native) = (8192, Some(13));
+    let (_, after, _) = boot(m);
+    clean(&after);
+    let w = after.f[after.slot].window();
+    assert!(after.bar1_size() == 8 << 30 && w.base >= 0x4_1f00_0000 && w.limit <= 0x8_1eff_ffff, "{w:x?}\n{}", report(&after));
+    // It fails: everything back, the same way.
+    let (before, after, frame) = boot(M { comes_back: true, ..h61() });
+    clean(&after);
+    assert!(shown(&after).contains("Everything was put back"), "{}", after.text);
+    untouched(&before, &after, frame);
+}
+
+#[test]
+fn registers_the_firmware_hides_are_reached_in_memory_or_left_alone() {
+    // AMD's and NVIDIA's, whether the firmware says no or shows ones.
+    let make: [fn() -> M; 4] = [
+        || amd_pc(Board::RyzenHigh, AMD[14]),
+        || amd_pc(Board::Intel, AMD[0]),
+        || pc(Board::Intel, mine()),
+        || native_pc(Board::RyzenLow, rtx_3080()),
+    ];
+    for (k, make) in make.into_iter().enumerate() {
+        for ones in [false, true] {
+            let hidden = || M { refuses_far: !ones, ones_far: ones, ..make() };
+            let (_, after, _) = boot(M { config: Some(0xf000_0000), ..hidden() });
+            clean(&after);
+            assert!(after.big_when_started && after.started == Some(1), "{k}: {}", report(&after));
+            // ACPI does not say where they are, or says it wrong: nothing is written.
+            // What ACPI points at is another device, with registers of its own there.
+            let mut other = hidden();
+            let bus = other.f[other.gpu].at.0 + 1;
+            let mut f = fun((bus, 0, 0), 0x8168_10ec, 0x020000);
+            f.cfg.insert(0x100, 0x1_0001);
+            other.f.push(f);
+            let hole = Some(crate::pc::Range { base: 0xf000_0000, limit: 0xffff_ffff });
+            for m in [hidden(), M { config: Some(0xf000_0000), hole, ..hidden() }, M { config: Some(0xf000_0000), config_off: true, ..other }] {
+                let (before, after, frame) = boot(m);
+                clean(&after);
+                assert!(report(&after).contains("read in memory instead: not possible"), "{k}: {}", report(&after));
+                assert_eq!((after.writes, after.started), (0, Some(1)), "{k}: {}", after.text);
+                untouched(&before, &after, frame);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_amd_card_beside_another_card_both_get_their_window() {
+    // Beside an RTX 2060: an RX 580, then an RX 6600 with its own bridges.
+    for board in BOARDS {
+        for card in [AMD[0], AMD[14]] {
+            for fails in [false, true] {
+                let mut m = two_pc(board, mine(), (card.0, card.1, card.2, false));
+                let (g, s) = (m.more[0].gpu, m.more[0].slot);
+                let r = amd(&mut m, g, s, card, 0x20);
+                (m.more[0].radeon, m.more[0].native, m.more[0].rebar_at) = (Some(r), Some(card.3), 0x200);
+                m.comes_back = fails;
+                let (before, after, frame) = boot(m);
+                let name = format!("{board:?}, {}", card.1);
+                assert!(after.bad.is_empty(), "{name}: {:#?}\n{}", after.bad, after.text);
+                assert_eq!(after.started, Some(1), "{name}\n{}", after.text);
+                if fails {
+                    untouched(&before, &after, frame);
+                    continue;
+                }
+                let sizes: Vec<u64> = after.gpus().iter().map(|g| after.bar1_size_of(g) >> 30).collect();
+                if board == Board::IntelOld {
+                    assert!(sizes.iter().all(|&s| s >= 2), "{name}: {sizes:?}\n{}", report(&after));
+                } else {
+                    assert_eq!(sizes, [8, 8], "{name}\n{}", report(&after));
+                }
+                steps_stay_inside(&before, &after);
+            }
+        }
+    }
+}
+
+#[test]
+fn amds_families_are_known_and_others_are_not() {
+    use crate::card::{Kind, family};
+    for (id, kind) in [(0x67df, Kind::Polaris), (0x67ef, Kind::Polaris), (0x699f, Kind::Polaris), (0x6fdf, Kind::Polaris), (0x687f, Kind::Vega), (0x66af, Kind::Vega), (0x731f, Kind::Navi), (0x743f, Kind::Navi), (0x744c, Kind::Navi), (0x7590, Kind::Navi)] {
+        assert_eq!(family(0x1002, id).map(|f| f.kind), Some(kind), "{id:#x}");
+    }
+    assert!(amd_name(0x73f0).contains("RX 7600") && amd_name(0x73ff).contains("RX 6600"));
+    // R9 380, R9 Fury, HD 7970, graphics inside processors, the cards' own bridges and sound.
+    for id in [0x6939, 0x7300, 0x6798, 0x15d8, 0x1638, 0x164e, 0x1478, 0xaaf0] {
+        assert!(family(0x1002, id).is_none(), "{id:#x}");
+    }
+    // A number means a card only with its maker's.
+    assert!(family(0x10de, 0x67df).is_none() && family(0x1002, 0x1e89).is_none() && family(0x8086, 0x1e89).is_none());
 }
