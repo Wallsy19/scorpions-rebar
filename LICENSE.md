@@ -2,7 +2,7 @@ Required Notice: Copyright (C) 2026 Wallsy (https://github.com/Wallsy19/scorpion
 
 This licence covers everything in this repository and its releases, earlier ones too: the source
 code, the program built from it and the documentation. It is the PolyForm Strict License 1.0.0
-below, plus one extra permission. All rights not granted here are reserved.
+below, plus two extra permissions. All rights not granted here are reserved.
 
 # Extra permission: sharing exact copies
 
@@ -18,6 +18,16 @@ A copy is a whole file from the Releases page, or the whole repository. Packing 
 other files is fine, as long as it stays unchanged itself. This does not allow you to share changed
 versions, or to put parts of the software into anything else. Apart from this, no right to use the
 name is granted.
+
+# Extra permission: sending in changes
+
+The licensor also lets you change the software, on your own PC and in a fork on GitHub, to offer the
+change to https://github.com/Wallsy19/scorpions-rebar, once Wallsy has approved the idea in an issue
+there. The fork keeps the name and the credit, and offers no downloads of its own. The change
+becomes part of the software only when Wallsy accepts it. This is the only way to share changed code.
+
+By sending in a change you confirm that it is your own work, and you let the licensor use, change,
+share and license it as part of the software, for free and for good. You keep the copyright in it.
 
 # PolyForm Strict License 1.0.0
 

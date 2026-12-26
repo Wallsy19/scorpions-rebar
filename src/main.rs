@@ -5,7 +5,7 @@
 //! flashes nothing and installs nothing; a restart without it is a normal start.
 //!
 //! Copyright (C) 2026 Wallsy. PolyForm Strict License 1.0.0 plus the right to share exact copies
-//! (LICENSE.md): unchanged, under this name, with the credit; no changed versions, no sale.
+//! (LICENSE.md): under this name, with the credit, no sale. Changes only through this repository.
 //!
 //! uefi.rs: the firmware's interface; pc.rs: the PC as the firmware shows it; card.rs: the card and
 //! its registers; place.rs: where the window can go; launch.rs: the only part that changes

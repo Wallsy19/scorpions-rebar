@@ -437,14 +437,15 @@ If it helps you, you can [support it on Ko-fi](https://ko-fi.com/wallsy24). It s
 
 Copyright (C) 2026 Wallsy. **Free to use, and free to share as it is: unchanged, under its own name
 and with the credit.** The [licence](LICENSE.md) is the PolyForm Strict License 1.0.0 plus the right
-to share exact copies. In short (the licence text counts):
+to share exact copies and to send in changes. In short (the licence text counts):
 
 | You may | You may not |
 |---|---|
 | ✅ use it privately, for free | ❌ give it another name, or offer it as your own |
 | ✅ copy, share and upload it, unchanged and with the credit | ❌ take the credit off |
-| ✅ read the code, learn how it works and build it for yourself | ❌ change it, or put its code into something else |
+| ✅ read the code, learn how it works and build it for yourself | ❌ share a changed version of your own, or put its code into something else |
 | ✅ link to this page | ❌ sell it or use it for anything commercial |
+| ✅ [send in a change](CONTRIBUTING.md#sending-in-a-change), approved beforehand | |
 
 **The credit** goes with every copy, together with the licence text or a link to it:
 
