@@ -1,8 +1,9 @@
-# Scorpion's Rebar
+# Scorpion's Rebar: Resizable BAR for NVIDIA and AMD cards
 
-Resizable BAR for NVIDIA **RTX 20** and **GTX 16** cards, and for **RTX 30, 40 and 50** cards on
-boards whose BIOS has no Resizable BAR setting, **with nothing flashed**: no modified BIOS, no
-change to the card. A small program on a USB stick opens the window, then starts Windows or Linux.
+Resizable BAR for NVIDIA **RTX 20** and **GTX 16** cards, and for **RTX 30, 40 and 50** and **AMD RX
+400 to RX 9000** cards (AMD as a [test version](../../releases/tag/v1.5.0-test.1) for now) on boards
+whose BIOS has no Resizable BAR setting, **with nothing flashed**: no modified BIOS, no change to
+the card. A small program on a USB stick opens the window, then starts Windows or Linux.
 
 - **For every game and program.** The window is opened on the card itself before Windows or Linux
   starts. It stays open for everything until you restart.
