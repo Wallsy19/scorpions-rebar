@@ -19,6 +19,10 @@ change to the card. A small program on a USB stick opens the window, then starts
 
 Download it from [Releases](../../releases).
 
+**🧪 AMD card (RX 400 to RX 9000)? Please help us test:** there is a
+[test version for AMD cards](../../releases/tag/v1.5.0-test.1). It has not been tried on a real AMD
+card yet. Press **R** for a report that changes nothing, and send it to us.
+
 > [!WARNING]
 > This is new. It changes how the graphics card is set up while the PC starts. Use it at your own
 > risk, and have your work saved. Please read [Before you start](#before-you-start).
