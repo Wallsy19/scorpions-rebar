@@ -1,8 +1,23 @@
 Required Notice: Copyright (C) 2026 Wallsy (https://github.com/Wallsy19/scorpions-rebar)
 
-This licence covers everything in this repository and its releases: the source code, the program
-built from it and the documentation. All rights not granted below are reserved. "Scorpion's Rebar"
-is the name of this program; no right to use the name is granted.
+This licence covers everything in this repository and its releases, earlier ones too: the source
+code, the program built from it and the documentation. It is the PolyForm Strict License 1.0.0
+below, plus one extra permission. All rights not granted here are reserved.
+
+# Extra permission: sharing exact copies
+
+On top of the terms below, the licensor lets you make and share exact, unchanged copies of the
+software, for noncommercial purposes only, as long as every copy:
+
+1. keeps the name "Scorpion's Rebar", and is not offered under another name or as someone else's
+   work;
+2. names Wallsy as its author, with a link to https://github.com/Wallsy19/scorpions-rebar;
+3. comes with this file, or a link to it.
+
+A copy is a whole file from the Releases page, or the whole repository. Packing it together with
+other files is fine, as long as it stays unchanged itself. This does not allow you to share changed
+versions, or to put parts of the software into anything else. Apart from this, no right to use the
+name is granted.
 
 # PolyForm Strict License 1.0.0
 

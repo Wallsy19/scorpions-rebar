@@ -435,19 +435,26 @@ If it helps you, you can [support it on Ko-fi](https://ko-fi.com/wallsy24). It s
 
 ## Licence
 
-Copyright (C) 2026 Wallsy. **All rights reserved, except what the
-[PolyForm Strict License 1.0.0](LICENSE.md) allows.** In short (the licence text counts):
+Copyright (C) 2026 Wallsy. **Free to use, and free to share as it is: unchanged, under its own name
+and with the credit.** The [licence](LICENSE.md) is the PolyForm Strict License 1.0.0 plus the right
+to share exact copies. In short (the licence text counts):
 
 | You may | You may not |
 |---|---|
-| ✅ use it privately, for free | ❌ share or upload it, changed or unchanged |
-| ✅ read the code and learn how it works | ❌ change it, or build something new from its code |
-| ✅ build it for yourself | ❌ sell it or use it for anything commercial |
-| ✅ link to this page | ❌ put it into another tool, pack, installer or repository |
+| ✅ use it privately, for free | ❌ give it another name, or offer it as your own |
+| ✅ copy, share and upload it, unchanged and with the credit | ❌ take the credit off |
+| ✅ read the code, learn how it works and build it for yourself | ❌ change it, or put its code into something else |
+| ✅ link to this page | ❌ sell it or use it for anything commercial |
 
-For anything else, ask first by opening an issue. The name *Scorpion's Rebar* is not part of the
-licence: do not use it for anything else. The only official downloads are on this repository's
-Releases page.
+**The credit** goes with every copy, together with the licence text or a link to it:
+
+```
+Scorpion's Rebar by Wallsy: https://github.com/Wallsy19/scorpions-rebar
+```
+
+This goes for every earlier release too, whatever the older licence text in its zip says. shim, on
+the Secure Boot stick, keeps its own licence. For anything else, ask first by opening an issue. The
+only official downloads are on this repository's Releases page.
 
 Not made, supported or approved by NVIDIA. NVIDIA, GeForce, RTX and GTX are trademarks of NVIDIA
 Corporation.

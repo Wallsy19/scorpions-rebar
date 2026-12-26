@@ -31,5 +31,5 @@ puts them back.
 If it does not work: restart without the stick, and open an issue on the
 page with scorpions-rebar.txt from the stick.
 
-Copyright (C) 2026 Wallsy. Free for private use. No sharing, no changes,
-no sale: see LICENSE.md.
+Copyright (C) 2026 Wallsy. Free to use, and to share unchanged, under this
+name and with the credit. No changed versions, no sale: see LICENSE.md.
