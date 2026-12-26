@@ -4,7 +4,7 @@
 #[cfg(not(test))]
 pub use real::*;
 #[cfg(test)]
-pub use crate::tests::model::{amd_config, amd_processor, intel_processor, msr, page_entry_maps as mapped, peek, physical_bits, poke};
+pub use crate::tests::model::{amd_config, amd_processor, config_peek, config_poke, intel_processor, msr, page_entry_maps as mapped, peek, physical_bits, poke};
 
 #[cfg(not(test))]
 mod real {
@@ -94,11 +94,29 @@ mod real {
         if base & 1 == 0 || !mapped(at) {
             return None;
         }
+        // SAFETY: mapped, and reads of configuration space change nothing here.
+        Some(unsafe { config_peek(at) })
+    }
+
+    /// A dword of configuration space where the processor has it in memory. AMD asks for a plain
+    /// move through eax.
+    ///
+    /// # Safety
+    /// `at` is mapped, and configuration space.
+    pub unsafe fn config_peek(at: u64) -> u32 {
         let v: u32;
-        // SAFETY: mapped, and reads of configuration space change nothing here. AMD asks for a
-        // plain move into eax.
+        // SAFETY: as the caller says.
         unsafe { asm!("mov eax, dword ptr [{}]", in(reg) at, out("eax") v, options(nostack, readonly, preserves_flags)) };
-        Some(v)
+        v
+    }
+
+    /// Writes a dword of configuration space there.
+    ///
+    /// # Safety
+    /// As for [`config_peek`], and the register may be written.
+    pub unsafe fn config_poke(at: u64, v: u32) {
+        // SAFETY: as the caller says.
+        unsafe { asm!("mov dword ptr [{}], eax", "mfence", in(reg) at, in("eax") v, options(nostack, preserves_flags)) };
     }
 
     /// Reads a dword after every write before it has gone out.

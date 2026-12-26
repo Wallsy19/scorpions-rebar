@@ -1,7 +1,7 @@
 //! Scorpion's Rebar: starts Windows or Linux with a window into the graphics card's memory as big
 //! as that memory (Resizable BAR), where the BIOS does not offer it: on NVIDIA's Turing family (RTX
-//! 20, GTX 16) through a register of the card, on RTX 30 and newer with the sizes the card lists
-//! itself. Started from a USB stick or a small partition, through the PC's one-time boot menu. It
+//! 20, GTX 16) through a register of the card, on RTX 30 and newer and on AMD's cards from the RX 400
+//! series on with the sizes the card lists itself. Started from a USB stick or a small partition, through the PC's one-time boot menu. It
 //! flashes nothing and installs nothing; a restart without it is a normal start.
 //!
 //! Copyright (C) 2026 Wallsy. PolyForm Strict License 1.0.0 plus the right to share exact copies
@@ -142,7 +142,7 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         }
 
         let mut pc = pc::Pc::NEW;
-        pc::look(bs, &mut out, &mut pc);
+        pc::look(st, &mut out, &mut pc);
         let plan = plan(bs, &mut out, &pc);
         let _ = writeln!(Both(&mut out, &mut screen));
         match &plan {
@@ -157,6 +157,9 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
                         Size(o.give),
                         o.at
                     );
+                }
+                if p.cards().iter().any(|o| o.card.kind.needs_setting()) {
+                    let _ = writeln!(Both(&mut out, &mut screen), "AMD's Windows driver uses it on this card only after a setting in Windows: see the project's page.");
                 }
                 screen.paint(YELLOW);
                 for (name, why) in p.alone() {
@@ -420,11 +423,13 @@ unsafe fn place(bs: &BootServices, out: &mut Out, pc: &pc::Pc, card: &card::Card
     // SAFETY: as the caller says.
     let map = unsafe { place::map(bs, out, pc, card, taken)? };
     // A window smaller than the card's memory still helps; at least four times its own, and one
-    // the card can take.
+    // the card can take. A smaller one where Windows takes it goes before a bigger one elsewhere.
     let want = card.wanted();
-    for give in (want.saturating_sub(2).max(10)..=want).rev() {
-        if card.takes(give) && (1u64 << 20) << give >= card.own_size * 4 && let Some(at) = place::choose(out, &map, card, give) {
-            return Ok((at, give));
+    for &within in map.parts() {
+        for give in (want.saturating_sub(2).max(10)..=want).rev() {
+            if card.takes(give) && (1u64 << 20) << give >= card.own_size * 4 && let Some(at) = place::choose(out, &map, card, give, within) {
+                return Ok((at, give));
+            }
         }
     }
     Err(NO_PLACE)

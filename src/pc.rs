@@ -1,6 +1,7 @@
 //! The PC as the firmware shows it: the root bridges, every PCI function, and what lies above 4 GB.
 //! Everything here only reads.
 
+use crate::cpu::{config_peek, config_poke, mapped};
 use crate::report::{Out, mb};
 use crate::uefi::*;
 use core::ffi::c_void;
@@ -123,6 +124,9 @@ pub struct Dev {
     pub subordinate: u8,
     pub io: *mut PciIo,
     pub handle: Handle,
+    /// Where its configuration space is in memory, if the firmware does not show the part from
+    /// 0x100 on; 0 otherwise.
+    pub far: u64,
 }
 
 impl Dev {
@@ -139,7 +143,28 @@ impl Dev {
         subordinate: 0,
         io: null_mut(),
         handle: null_mut(),
+        far: 0,
     };
+
+    /// A dword of its configuration space: through the firmware, or from memory where that is known
+    /// to be the only way.
+    pub fn read(&self, offset: u32) -> Option<u32> {
+        if offset < 0x100 || self.far == 0 {
+            return cfg(self.io, offset);
+        }
+        // SAFETY: [`Pc::far`] found the function there; reads change nothing.
+        Some(unsafe { config_peek(self.far + u64::from(offset)) })
+    }
+
+    /// Writes one, the same way.
+    pub fn write(&self, offset: u32, v: u32) -> bool {
+        if offset < 0x100 || self.far == 0 {
+            return cfg_write(self.io, offset, v);
+        }
+        // SAFETY: as in `read`; the caller knows the register, as for `cfg_write`.
+        unsafe { config_poke(self.far + u64::from(offset), v) };
+        true
+    }
 
     pub fn is_bridge(&self) -> bool {
         self.header == 1
@@ -220,10 +245,12 @@ pub struct Pc {
     pub kept: Ranges<32>,
     /// The end of the PC's memory, as the firmware's memory map has it.
     pub memory_end: u64,
+    /// Where configuration space is in memory, and the first and the last bus of it.
+    pub config: Option<(u64, u8, u8)>,
 }
 
 impl Pc {
-    pub const NEW: Pc = Pc { devs: [Dev::NONE; 256], n: 0, roots: Ranges::NONE, kept: Ranges::NONE, memory_end: 0 };
+    pub const NEW: Pc = Pc { devs: [Dev::NONE; 256], n: 0, roots: Ranges::NONE, kept: Ranges::NONE, memory_end: 0, config: None };
 
     pub fn functions(&self) -> &[Dev] {
         &self.devs[..self.n]
@@ -233,15 +260,74 @@ impl Pc {
     pub fn above(&self, d: &Dev) -> Option<&Dev> {
         self.functions().iter().find(|b| b.is_bridge() && b.seg == d.seg && usize::from(b.secondary) == d.bus && b.bus != d.bus)
     }
+
+    /// Where a function's configuration space is in memory, 0 if that is not certain: what the
+    /// firmware shows of it must be there as well, and something from 0x100 on.
+    pub fn far(&self, d: &Dev) -> u64 {
+        let Some((base, first, last)) = self.config else { return 0 };
+        if d.seg != 0 || !(usize::from(first)..=usize::from(last)).contains(&d.bus) {
+            return 0;
+        }
+        let at = base + ((d.bus as u64) << 20 | (d.dev as u64) << 15 | (d.func as u64) << 12);
+        if !mapped(at) || !mapped(at + 0xffc) {
+            return 0;
+        }
+        // SAFETY: mapped, and where ACPI says configuration space is; reads change nothing.
+        let read = |off: u32| unsafe { config_peek(at + u64::from(off)) };
+        let same = [0, 8, 0x10, 0x14, 0x18, 0x24, 0x2c].iter().all(|&off| cfg(d.io, off) == Some(read(off)));
+        if same && !matches!(read(0x100), 0 | u32::MAX) { at } else { 0 }
+    }
+}
+
+/// Where the processor has configuration space in memory: ACPI's MCFG table says it (its entry for
+/// segment 0: the base, the first and the last bus).
+///
+/// # Safety
+/// `st` is the firmware's.
+unsafe fn config_space(st: &SystemTable) -> Option<(u64, u8, u8)> {
+    // The tables lie in the firmware's memory, not always on even addresses.
+    let there = |at: u64, len: u64| at != 0 && mapped(at) && mapped(at + len - 1);
+    // SAFETY: the firmware's tables, each read only where the page tables have it and as far as it
+    // says it goes.
+    unsafe {
+        let list = if st.table.is_null() { &[] } else { core::slice::from_raw_parts(st.table, st.tables.min(256)) };
+        let root = list.iter().find(|t| t.guid == ACPI)?.at as u64;
+        if !there(root, 36) || read_unaligned(root as *const [u8; 8]) != *b"RSD PTR " {
+            return None;
+        }
+        // A table's length, if it is the one asked for.
+        let table = |at: u64, name: &[u8; 4]| -> Option<u64> {
+            if !there(at, 36) || read_unaligned(at as *const [u8; 4]) != *name {
+                return None;
+            }
+            let len = u64::from(read_unaligned((at + 4) as *const u32));
+            ((36..1 << 20).contains(&len) && there(at, len)).then_some(len)
+        };
+        let xsdt = read_unaligned((root + 24) as *const u64);
+        let len = table(xsdt, b"XSDT")?;
+        for i in 0..(len - 36) / 8 {
+            let at = read_unaligned((xsdt + 36 + 8 * i) as *const u64);
+            let Some(len) = table(at, b"MCFG") else { continue };
+            for k in 0..len.saturating_sub(44) / 16 {
+                let e = at + 44 + 16 * k;
+                let base = read_unaligned(e as *const u64);
+                if read_unaligned((e + 8) as *const u16) == 0 && base != 0 && base & 0xf_ffff == 0 {
+                    return Some((base, read_unaligned((e + 10) as *const u8), read_unaligned((e + 11) as *const u8)));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Reads the PC into `pc` and the report.
 ///
 /// # Safety
-/// `bs` is the firmware's.
-pub unsafe fn look(bs: &BootServices, out: &mut Out, pc: &mut Pc) {
+/// `st` is the firmware's.
+pub unsafe fn look(st: &SystemTable, out: &mut Out, pc: &mut Pc) {
     // SAFETY: as the caller says; every pointer comes from the firmware.
     unsafe {
+        let bs = &*st.boot;
         let _ = writeln!(out, "\n== Root bridges ==");
         let mut handles: *mut Handle = null_mut();
         let mut count = 0usize;
@@ -310,6 +396,7 @@ pub unsafe fn look(bs: &BootServices, out: &mut Out, pc: &mut Pc) {
                     subordinate: (buses >> 16) as u8,
                     io,
                     handle: *handles.add(i),
+                    far: 0,
                 };
                 pc.devs[pc.n] = dev;
                 pc.n += 1;
@@ -324,6 +411,10 @@ pub unsafe fn look(bs: &BootServices, out: &mut Out, pc: &mut Pc) {
             let _ = writeln!(out, "(none reported)");
         }
         memory(bs, out, pc);
+        pc.config = config_space(st);
+        if let Some((base, first, last)) = pc.config {
+            let _ = writeln!(out, "configuration space in memory: {base:#x}, buses {first:02x}-{last:02x}");
+        }
     }
 }
 

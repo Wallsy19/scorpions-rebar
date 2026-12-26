@@ -1,5 +1,5 @@
 SCORPION'S REBAR {VERSION}, FOR PCS WITH SECURE BOOT ON
-Resizable BAR for NVIDIA cards, with nothing flashed.
+Resizable BAR for NVIDIA and AMD cards, with nothing flashed.
 
 USE AT YOUR OWN RISK. Read the page first: https://github.com/Wallsy19/scorpions-rebar
 Works on our own test PC with Secure Boot on, and on one other. Please
@@ -32,11 +32,15 @@ approved: the first time, you approve this program's key, once.
 4. ENTER = Windows with the big window      N = Windows as always
    R     = only a report, changes nothing
 
-THEN, IN WINDOWS: open Scorpions-Rebar-Games.exe on this stick. NVIDIA's
-driver uses the big window only for the games on its own list. There you
-turn it on for all your games with one click, and "Find the best" measures
-a game and leaves it at the best setting: faster, or as fast and
-smoother.
+AMD CARDS ARE NEW HERE and not tried on a real card yet: press R first and
+send us the report. RX 400, RX 500 and Vega also need a setting in Windows:
+see "AMD cards" on the page.
+
+THEN, IN WINDOWS, WITH AN NVIDIA CARD: open Scorpions-Rebar-Games.exe on
+this stick. NVIDIA's driver uses the big window only for the games on its
+own list. There you turn it on for all your games with one click, and
+"Find the best" measures a game and leaves it at the best setting: faster,
+or as fast and smoother.
 
 The window stays open until you restart. Restart without the stick and the
 PC is as before. NVIDIA's settings stay as you set them: "Undo everything"

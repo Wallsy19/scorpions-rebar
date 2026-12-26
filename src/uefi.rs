@@ -17,6 +17,8 @@ pub const FS_INFO: Guid = Guid(0x0957_6e93, 0x6d3f, 0x11d2, [0x8e, 0x39, 0x00, 0
 pub const SIMPLE_FS: Guid = Guid(0x964e_5b22, 0x6459, 0x11d2, [0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b]);
 pub const DEVICE_PATH: Guid = Guid(0x0957_6e91, 0x6d3f, 0x11d2, [0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b]);
 pub const GRAPHICS_OUTPUT: Guid = Guid(0x9042_a9de, 0x23dc, 0x4a38, [0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a]);
+/// Where ACPI's tables are (from ACPI 2.0 on), in the firmware's list of tables.
+pub const ACPI: Guid = Guid(0x8868_e871, 0xe4f1, 0x11d3, [0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81]);
 /// The firmware's own variables, `BootOrder` and `Boot####` among them. Only read.
 pub const GLOBAL_VARIABLE: Guid = Guid(0x8be4_df61, 0x93ca, 0x11d2, [0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c]);
 
@@ -42,6 +44,15 @@ pub struct SystemTable {
     pub std_err: *mut TextOutput,
     pub runtime: *mut RuntimeServices,
     pub boot: *mut BootServices,
+    pub tables: usize,
+    pub table: *const ConfigurationTable,
+}
+
+/// One table in the firmware's list.
+#[repr(C)]
+pub struct ConfigurationTable {
+    pub guid: Guid,
+    pub at: *const c_void,
 }
 
 #[repr(C)]

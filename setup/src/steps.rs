@@ -100,7 +100,7 @@ pub fn next(pc: &Pc, package: Package, stick: bool, letter: char) -> String {
     steps.push("Press Enter for Windows with the big window, N for Windows as always, or R for a report that changes nothing.".into());
 
     steps.push(format!(
-        "Then, in Windows, open Scorpions-Rebar-Games.exe on {}. NVIDIA's driver uses the big window only for the games on its own list: \
+        "With an AMD card: see \"AMD cards\" on the project's page. With an NVIDIA card, then, in Windows, open Scorpions-Rebar-Games.exe on {}. NVIDIA's driver uses the big window only for the games on its own list: \
          there you turn it on for all your games with one click, and \"Find the best\" measures a game and leaves it at the best setting: faster, or as fast and smoother.",
         if stick { "the stick".into() } else { format!("{letter}:") }
     ));

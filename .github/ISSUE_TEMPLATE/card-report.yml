@@ -20,7 +20,7 @@ body:
   - type: input
     id: windows
     attributes:
-      label: Windows version or Linux distribution, and NVIDIA driver
+      label: Windows version or Linux distribution, and NVIDIA or AMD driver
       placeholder: Windows 11 25H2, 610.47 (or Ubuntu 26.04, 610.47)
     validations:
       required: true
@@ -30,7 +30,7 @@ body:
       label: What happened?
       options:
         - It works (Resizable BAR shows as on)
-        - The system starts, but the card does not work (Code 12 or 43, or no card in nvidia-smi)
+        - The system starts, but the card does not work (Code 12 or 43, or no card in nvidia-smi or lspci)
         - The system does not start, or the screen stays dark
         - The program said it is not possible
         - I only made a report (R)

@@ -45,7 +45,8 @@ fn entry(res: &mut Vec<u8>, kind: u16, name: u16, language: u16, data: &[u8]) {
 
 /// What Windows shows under Properties, Details, and in its question before the program starts.
 fn version_info(version: &str, title: &str, name: &str) -> Vec<u8> {
-    let n: Vec<u32> = version.split('.').map(|p| p.parse().unwrap()).collect();
+    // Windows knows numbers only: 1.5.0-test.1 is 1.5.0 there, and the texts below say the rest.
+    let n: Vec<u32> = version.split('-').next().unwrap().split('.').map(|p| p.parse().unwrap()).collect();
     let (high, low) = (n[0] << 16 | n[1], n[2] << 16);
     let mut fixed = Vec::new();
     for v in [0xfeef04bd, 0x10000, high, low, high, low, 0x3f, 0, 0x40004, 1, 0, 0, 0u32] {
