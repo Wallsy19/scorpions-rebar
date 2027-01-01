@@ -55,6 +55,9 @@ const UNTOLD_LAPTOP: &str = "Nobody has tried this on a laptop yet. If it works,
 /// What the owner of a GTX 10 or a Titan V reads before the first big window.
 const UNTRIED: &str = "This is new: as far as we know, only four kinds of these cards have run Windows with the big window so far: GTX 1060 6 GB, GTX 1070, GTX 1080 Ti and Titan Xp. If Windows crashes or the screen stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. With the big window, save your work often and do not let the PC sleep.";
 
+/// What the owner of an RTX 30 without Resizable BAR in its own firmware reads there.
+const UNTRIED_30: &str = "This is new: this card's own firmware offers no big window, so the program asks for it another way. That works in Linux on two RTX 3080 with 20 GB, and nobody has tried it in Windows yet. If Windows crashes or the screen stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. With the big window, save your work often and do not let the PC sleep.";
+
 /// Why another system than Windows gets no big window there on this card: nobody has started one with an Arc there.
 const WINDOWS_ONLY: &str = "nothing lies above 4 GB on this PC, and there it works with Windows only so far on this card";
 
@@ -327,11 +330,12 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         // On a GTX 10 or a Titan V, and with nothing above 4 GB, it is a first try. A stick in a PC that Windows restarts after a crash must
         // not go round in circles, and the warning has to be read first. (A start by itself has its own ways
         // to notice that.)
-        let untried = plan.cards().iter().any(|o| o.card.kind.untried());
-        if start == Start::Chosen && (untried || plan.room.is_some()) {
+        let of = |kind| plan.cards().iter().any(|o| o.card.kind == kind);
+        let (old, early) = (of(card::Kind::Fixed), of(card::Kind::Early));
+        if start == Start::Chosen && (plan.cards().iter().any(|o| o.card.kind.untried()) || plan.room.is_some()) {
             screen.paint(YELLOW);
             let untold = plan.room.is_some();
-            for (text, _) in [(UNTRIED, untried), (UNTOLD, untold), (UNTOLD_LAPTOP, untold && laptop)].iter().filter(|t| t.1) {
+            for (text, _) in [(UNTRIED, old), (UNTRIED_30, early), (UNTOLD, untold), (UNTOLD_LAPTOP, untold && laptop)].iter().filter(|t| t.1) {
                 let _ = writeln!(screen, "\n{text}");
             }
             screen.paint(PLAIN);

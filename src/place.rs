@@ -9,6 +9,10 @@ use crate::report::{Hex, Out, Size};
 use crate::uefi::BootServices;
 use core::fmt::Write;
 
+/// Intel's processors for servers and workstations (X79, X99, X299), by their function 00:00.0. They pass on
+/// one range above 4 GB that the BIOS sets up, not all there is, and the BIOS may hand out its end first.
+const SERVER: [u16; 5] = [0x3c00, 0x0e00, 0x2f00, 0x6f00, 0x2020];
+
 /// Room behind the window for the card's other BARs.
 pub const BEHIND: u64 = 64 << 20;
 
@@ -29,6 +33,10 @@ pub struct Map {
     /// the addresses, and the firmware does not say where it ends: what is past this may go to the next one
     /// (issue #50: an X299 board's, where Linux took the small window behind the big one away).
     own_end: Option<u64>,
+    /// On a PC with one of the processors of [`SERVER`] and one root bridge: from the 64 GB step the card's own
+    /// window is in, up to that window's end. Past it nothing may reach the card (issue #61: an X79 board's
+    /// range ended at 0x381f_ffff_ffff, and the card did not answer right behind that).
+    near: Option<Range>,
     /// The BIOS has nothing above 4 GB, so the system does not know that cards can be there (root.rs).
     pub untold: bool,
 }
@@ -53,7 +61,7 @@ const ALL: Range = Range { base: 0, limit: u64::MAX };
 /// `bs` is the firmware's, `pc` and `card` what it showed.
 pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken: &[Range]) -> Result<Map, &'static str> {
     let _ = writeln!(out, "\n== Addresses above 4 GB ==");
-    let mut m = Map { used: Ranges::NONE, known: Ranges::NONE, floor: pc.memory_end.max(FOUR_GB), ceiling: 0, amd: [None; 2], parts: [ALL; 2], nparts: 1, own_end: None, untold: false };
+    let mut m = Map { used: Ranges::NONE, known: Ranges::NONE, floor: pc.memory_end.max(FOUR_GB), ceiling: 0, amd: [None; 2], parts: [ALL; 2], nparts: 1, own_end: None, near: None, untold: false };
     let bits = physical_bits().clamp(36, 47);
     m.ceiling = (1 << bits) - 1;
     for r in pc.kept.list().iter().chain(taken) {
@@ -99,6 +107,9 @@ pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken:
         // TOUUD, the end of memory above 4 GB, of Intel's desktop and laptop processors; on others
         // the register is something else, so it counts only if it can be one.
         let host = pc.functions().iter().find(|d| d.vendor == 0x8086 && d.seg == 0 && d.bus == 0 && d.dev == 0 && d.func == 0);
+        if pc.bridges <= 1 && card.window.base >= FOUR_GB && host.is_some_and(|h| SERVER.contains(&h.device)) {
+            m.near = Some(Range { base: card.window.base & !((64 << 30) - 1), limit: card.window.limit });
+        }
         if let Some((lo, hi)) = host.and_then(|h| cfg(h.io, 0xa8).zip(cfg(h.io, 0xac))) {
             let top = (u64::from(hi) << 32 | u64::from(lo)) & 0x7f_fff0_0000;
             let _ = writeln!(out, "Intel's end of memory register: {top:#x}");
@@ -288,7 +299,7 @@ pub fn choose(out: &mut Out, m: &Map, card: &Card, give: u32, part: Range, cache
         // on, and the firmware told Windows about them.
         let own = (card.window.base >= FOUR_GB).then_some(card.window);
         // With several root bridges: first where all of it ends before the card's own window does.
-        let before = m.own_end.map(|limit| Range { base: part.base, limit: part.limit.min(limit) });
+        let before = m.near.or(m.own_end.map(|limit| Range { base: part.base, limit })).map(|r| Range { base: part.base.max(r.base), limit: part.limit.min(r.limit) });
         'all: for within in before.into_iter().chain([part]) {
             for r in own.iter().chain(m.known.list()) {
                 let start = r.base & !(size - 1);

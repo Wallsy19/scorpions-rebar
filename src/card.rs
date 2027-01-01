@@ -79,6 +79,10 @@ pub enum Kind {
     /// RTX 30 and newer: the capability lists the big sizes itself, where the card's own firmware
     /// has Resizable BAR; a board without the setting just never asks for them.
     Native,
+    /// An RTX 30 whose own firmware came before Resizable BAR, or one with more memory soldered on: the
+    /// capability lists 256 MB at most, and Turing's `SIZE_OVERRIDE` is there too. geforce-bar1-resize found
+    /// that it works on two RTX 3080 20 GB in Linux; in Windows nobody has tried it.
+    Early,
     /// AMD's RX 400 and 500: the capability lists the big sizes, and the chip sits right in the
     /// slot. AMD's Windows driver uses the window only after a setting of its own.
     Polaris,
@@ -97,7 +101,7 @@ impl Kind {
     /// its number. BAR1 on NVIDIA's cards, BAR0 on AMD's, BAR2 on Intel's.
     pub fn bar(self) -> (u32, u32) {
         match self {
-            Kind::Strap | Kind::Fixed | Kind::Native => (0x14, 1),
+            Kind::Strap | Kind::Fixed | Kind::Native | Kind::Early => (0x14, 1),
             Kind::Polaris | Kind::Vega | Kind::Navi => (0x10, 0),
             Kind::Arc => (0x18, 2),
         }
@@ -105,14 +109,19 @@ impl Kind {
 
     /// Whether nobody has seen Windows run with such a card's big window yet.
     pub fn untried(self) -> bool {
-        self == Kind::Fixed
+        matches!(self, Kind::Fixed | Kind::Early)
+    }
+
+    /// Whether `SIZE_OVERRIDE` makes its capability list the big sizes.
+    pub fn armed(self) -> bool {
+        matches!(self, Kind::Strap | Kind::Early)
     }
 
     /// The BAR of the registers where the card says how much memory it has, and where in it.
     fn memory_at(self) -> (u32, u64) {
         match self {
             Kind::Strap | Kind::Fixed => (0x10, MEMORY),
-            Kind::Native => (0x10, MEMORY_MB),
+            Kind::Native | Kind::Early => (0x10, MEMORY_MB),
             Kind::Polaris => (REGISTERS, MEMORY_POLARIS),
             Kind::Vega | Kind::Navi => (REGISTERS, MEMORY_RADEON),
             Kind::Arc => (0x10, MEMORY_ARC),
@@ -280,7 +289,7 @@ impl Card {
     pub fn wanted(&self) -> u32 {
         let w = wanted(self.memory);
         match self.kind {
-            Kind::Strap => return w,
+            Kind::Strap | Kind::Early => return w,
             Kind::Fixed => return w.min(MOST),
             _ => {}
         }
@@ -294,7 +303,7 @@ impl Card {
     /// every one up to NVIDIA's own biggest, the others only what they list.
     pub fn takes(&self, give: u32) -> bool {
         match self.kind {
-            Kind::Strap => true,
+            Kind::Strap | Kind::Early => true,
             Kind::Fixed => give <= MOST,
             _ => Card::lists(Some(self.sizes), give),
         }
@@ -712,7 +721,7 @@ pub unsafe fn find(bs: &BootServices, out: &mut Out, pc: &Pc) -> Result<Found, &
 ///
 /// # Safety
 /// As for [`find`]; `gpu` one of its functions, of the family `fam`.
-unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family) -> Result<Card, &'static str> {
+unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, mut fam: Family) -> Result<Card, &'static str> {
     let bridges = above(pc, gpu, fam.kind);
     let mut gpu = *gpu;
     // Some old firmware does not show the registers from 0x100 on: they are read where the
@@ -810,7 +819,22 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family)
         return Err("the card's registers could not be read");
     };
     let mut stock = 0;
-    if strap {
+    let early = fam.kind == Kind::Native && matches!(gpu.device, 0x2200..=0x25ff) && !(9..28).any(|g| Card::lists(Some(sizes), g));
+    if early {
+        // Turing's size register is there too, if all around it is as on those: else there is nothing to ask for.
+        let at = [VENDOR_BLOCK, VENDOR_HEAD, SUPPORTED, SIZE_OVERRIDE].map(|o| g.read(o));
+        let _ = writeln!(out, "no big size listed; its size register: {} {} {} {}", Hex(at[0]), Hex(at[1]), Hex(at[2]), Hex(at[3]));
+        let [Some(vendor), Some(head), Some(supported), Some(s)] = at else { return Err(SMALL) };
+        let same = (sizes_at, control_at) == (SIZES, CONTROL) && rebar & 0xffff == REBAR_ID && control & 7 == number;
+        if !same || vendor & 0xf_ffff != 0x1_000b || head != 0x0241_0001 || supported >> 11 & 1 == 0 || memory.is_none() {
+            return Err(SMALL);
+        }
+        if s & OVERRIDE != 0 {
+            return Err("the card's size register is already in use");
+        }
+        stock = s;
+        fam.kind = Kind::Early;
+    } else if strap {
         let (Some(vendor), Some(head), Some(supported), Some(s)) = (g.read(VENDOR_BLOCK), g.read(VENDOR_HEAD), g.read(SUPPORTED), g.read(SIZE_OVERRIDE)) else {
             return Err("the card's registers could not be read");
         };
@@ -832,7 +856,7 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family)
             return Err(if off { NOT_STARTED } else { "the card did not say how much memory it has" });
         }
     } else if !(9..28).any(|g| Card::lists(Some(sizes), g)) {
-        // Early RTX 30 cards whose firmware came before Resizable BAR: nothing to ask for.
+        // Nothing to ask for.
         return Err(SMALL);
     }
     for p in &mut ports[..nports] {
@@ -867,7 +891,7 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, fam: Family)
     // Some laptops' BIOS opens the slot's 64-bit window above 4 GB for the card's USB controller alone, and leaves the
     // big window in the slot's other one (issue 29). It can go from there to above 4 GB too: that other window
     // stays, as the card's registers are in it.
-    if window.base >= FOUR_GB && nports == 1 && matches!(fam.kind, Kind::Strap | Kind::Native) {
+    if window.base >= FOUR_GB && nports == 1 && matches!(fam.kind, Kind::Strap | Kind::Native | Kind::Early) {
         c.low = low_window(ports[0].dev.io).filter(|w| w.holds(&home));
     }
     if lo & 7 != 4 || c.low.is_none() && !c.ports().iter().all(|p| p.window.holds(&home)) {

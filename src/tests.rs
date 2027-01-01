@@ -447,6 +447,8 @@ pub mod model {
         }
         fn sizes(&self, g: &Gpu) -> u32 {
             let top = match g.native {
+                // An early RTX 30 with Turing's size register.
+                Some(8) if self.f[g.gpu].cfg.get(&0x610).is_some_and(|v| v >> 11 & 1 == 1) && !g.no_size => (self.f[g.gpu].cfg[&0x610] >> 7 & 0xf) + 6,
                 Some(top) => top,
                 None => {
                     let v = self.f[g.gpu].cfg[&0x610];
@@ -822,7 +824,7 @@ pub mod model {
         } else {
             let bar = m.f[i].bars.iter().any(|&(o, _)| o == off || o + 4 == off);
             match off {
-                0x610 if i == g.gpu && g.native.is_none() && g.pascal.is_none() => {
+                0x610 if i == g.gpu && (g.native.is_none() || g.native == Some(8) && m.f[i].cfg.contains_key(&0x610)) && g.pascal.is_none() => {
                     if v & !0xf80 != m.f[i].cfg[&off] & !0xf80 {
                         m.bad.push(format!("0x610 = {v:#x}: more than its size bits"));
                     }
@@ -4117,6 +4119,109 @@ fn a_newer_card_gets_only_a_size_it_lists() {
     let (_, after, _) = boot(m);
     clean(&after);
     assert_eq!(after.bar1_size(), 32 << 30, "{}", after.text);
+}
+
+/// The registers of the two RTX 3080 20 GB that geforce-bar1-resize was tried on, and of issue 60's.
+fn early(board: Board, card: (u32, &str, u64)) -> M {
+    let mut m = native_pc(board, (card.0, card.1, card.2, 8, 0xbb0));
+    let g = m.gpu;
+    m.f[g].cfg.extend([(0x600, 0x9001_000b), (0x604, 0x0241_0001), (0x60c, 0x1801), (0x610, 0x1001)]);
+    m.keys = yes();
+    m
+}
+
+#[test]
+fn an_early_rtx_30_gets_its_window_through_turings_register() {
+    for board in BOARDS {
+        for card in [(0x2206, "RTX 3080 20 GB", 20480), (0x2206, "RTX 3080", 10240), (0x2484, "RTX 3070", 8192), (0x2486, "RTX 3060 Ti", 8192), (0x2204, "RTX 3090", 24576)] {
+            let (before, after, _) = boot(early(board, card));
+            let name = format!("{board:?}, {}", card.1);
+            assert!(after.bad.is_empty(), "{name}: {:#?}\n{}", after.bad, after.text);
+            assert_eq!(after.started, Some(1), "{name}:\n{}", after.text);
+            if board == Board::IntelOld && card.2 > 8192 {
+                // 36 address bits: as much as there is room for.
+                assert!(after.bar1_size() >= 256 << 20, "{name}");
+                continue;
+            }
+            assert_eq!(after.bar1_size() >> 20, card.2.next_power_of_two(), "{name}\n{}", report(&after));
+            let g = &after.f[after.gpu].cfg;
+            assert_eq!(g[&0x610], 0x1801 | (after.bar1_size().trailing_zeros() - 26) << 7, "{name}");
+            assert!(shown(&after).contains("nobody has tried it in Windows yet"), "{name}");
+            assert!(report(&after).contains("there is none for such an RTX 30 yet"), "{name}");
+            steps_stay_inside(&before, &after);
+            // N, a card that stays dead and a register that takes nothing: all as before.
+            for what in 0..3 {
+                // With the card above 4 GB already a dead address cannot be told from its own.
+                if what == 1 && board != Board::RyzenLow {
+                    continue;
+                }
+                let mut m = early(board, card);
+                match what {
+                    0 => m.keys = [(3, '\r'), (3, 'n')].into(),
+                    1 => m.dead = true,
+                    _ => m.no_size = true,
+                }
+                let (before, after, frame) = boot(m);
+                assert!(after.bad.is_empty() && !after.big_when_started && (what > 0 || after.started == Some(1)), "{name}, {what}: {:#?}\n{}", after.bad, after.text);
+                untouched(&before, &after, frame);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_early_rtx_30_that_looks_different_is_left_alone() {
+    fn set(m: &mut M, off: u32, v: u32) {
+        let g = m.gpu;
+        m.f[g].cfg.insert(off, v);
+    }
+    let changes: [(&str, fn(&mut M)); 6] = [
+        ("no such block", |m| set(m, 0x600, 0x9001_0001)),
+        ("another one", |m| set(m, 0x604, 0x0241_0002)),
+        ("another length", |m| set(m, 0x604, 0x0281_0001)),
+        ("not supported", |m| set(m, 0x60c, 0x1001)),
+        ("in use", |m| set(m, 0x610, 0x1081)),
+        ("its memory is not known", |m| m.register_lies = true),
+    ];
+    for (name, change) in changes {
+        let mut m = early(Board::Intel, (0x2206, "RTX 3080 20 GB", 20480));
+        change(&mut m);
+        let (before, after, frame) = boot(m);
+        assert!(after.bad.is_empty(), "{name}: {:#?}", after.bad);
+        assert_eq!((after.writes, after.started), (0, Some(1)), "{name}:\n{}", after.text);
+        untouched(&before, &after, frame);
+    }
+}
+
+/// Issue 61, an X79 board: its BIOS hands out the end of the range that the processor passes on.
+#[test]
+fn on_a_server_board_the_window_goes_before_the_cards_own() {
+    for host in [0x3c00_8086, 0x3e30_8086] {
+        let mut m = pc(Board::Intel, CARDS[7]);
+        m.bits = 46;
+        m.f[0].cfg.insert(0, host);
+        let (g, s) = (m.gpu, m.slot);
+        // All that lies above 4 GB goes up to where it is on that board.
+        let up = 0x381f_e000_0000 - m.f[s].window().base;
+        let w = m.f[s].window();
+        let (b, l) = (w.base + up, w.limit + up);
+        m.f[s].cfg.extend([(0x24, (b as u32) >> 16 & 0xfff0 | l as u32 & 0xfff0_0000 | 0x1_0001), (0x28, (b >> 32) as u32), (0x2c, (l >> 32) as u32)]);
+        for i in [Some(g), m.usb].into_iter().flatten() {
+            for (off, _) in m.f[i].bars.clone() {
+                let at = m.f[i].bar(off);
+                if w.holds(&crate::pc::Range { base: at, limit: at }) {
+                    let low = m.f[i].cfg[&off] & 0xf;
+                    m.f[i].cfg.extend([(off, (at + up) as u32 | low), (off + 4, ((at + up) >> 32) as u32)]);
+                }
+            }
+        }
+        m.screen_at = None;
+        m.roots = vec![crate::pc::Range { base: b, limit: 0x381f_ffff_ffff }];
+        let (_, after, _) = boot(m);
+        clean(&after);
+        assert!(after.big_when_started, "{}", report(&after));
+        assert_eq!(after.f[after.slot].window().limit < b, host == 0x3c00_8086, "{}", report(&after));
+    }
 }
 
 #[test]

@@ -1046,7 +1046,7 @@ unsafe fn open(o: &Open, s: &mut Moving) {
         s.marked = peek(card.home());
     }
     decode(card, movers, false);
-    if card.kind == Kind::Strap && !Card::lists(Some(card.sizes), give) {
+    if card.kind.armed() && !Card::lists(Some(card.sizes), give) {
         gpu.write(SIZE_OVERRIDE, card.stock | 1 << 11 | (give - 6) << 7);
     }
     if card.kind == Kind::Fixed {
@@ -1136,7 +1136,7 @@ unsafe fn close(o: &Open, s: &Moving) -> bool {
             cfg_write(m.io, m.off, m.lo);
             cfg_write(m.io, m.off + 4, m.hi);
         }
-        if card.kind == Kind::Strap {
+        if card.kind.armed() {
             gpu.write(SIZE_OVERRIDE, card.stock);
         }
     }
@@ -1144,7 +1144,7 @@ unsafe fn close(o: &Open, s: &Moving) -> bool {
     if !s.tried {
         return control_same(card, &s.controls);
     }
-    let strap = card.kind == Kind::Strap;
+    let strap = card.kind.armed();
     let mut same = own == Some(card.own_size)
         && sized
         && card.ports().iter().all(|p| [0x24, 0x28, 0x2c].iter().zip(&p.pref).all(|(&off, &v)| cfg(p.dev.io, off) == Some(v)))
