@@ -46,9 +46,9 @@ real card yet. A small program on the stick opens the window, then starts Window
 > Gigabyte Z97M-DS3H that doesn't have the setting at all ([issue #12](../../issues/12)). It works with Windows, and from [1.9.5](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.5) on with Linux too. Laptops need [1.9.7](../../releases/tag/v1.9.7) or newer. It fits
 > most boards we checked, but not all: [read this first](#boards-without-above-4g-decoding).
 >
-> **Also new: the first five cards of the GTX 10 generation work.** A GTX 1080 Ti and a Titan Xp run Windows 11 with the full 16 GB
+> **Also new: the first six cards of the GTX 10 generation work.** A GTX 1080 Ti and a Titan Xp run Windows 11 with the full 16 GB
 > ([issue #27](../../issues/27), [issue #43](../../issues/43)), and a GTX 1080, a GTX 1070
-> and a GTX 1060 6 GB run Windows with 8 GB ([issue #64](../../issues/64), [issue #44](../../issues/44), [issue #41](../../issues/41)). That's in there since 1.9.3 as well. [More about GTX 10](#gtx-10-and-titan-v).
+> and a GTX 1060 6 GB run Windows with 8 GB ([issue #64](../../issues/64), [issue #44](../../issues/44), [issue #41](../../issues/41)). A GTX 1050 Ti runs Windows 10 with its 4 GB ([issue #68](../../issues/68)). That's in there since 1.9.3 as well. [More about GTX 10](#gtx-10-and-titan-v).
 
 **Want to reach me privately?** Write to [Wallsy24@proton.me](mailto:Wallsy24@proton.me). If something does
 not work, an [issue](../../issues/new/choose) is still the best place: others with the same card can find it.
@@ -113,7 +113,7 @@ the reports stay in English.
   **R** first for a report that changes nothing, and [send it to us](../../issues/new/choose).
 - **GTX 10 and Titan V:** new in 1.9.3.
   **It works on a GTX 1080 Ti and a Titan Xp,** in Windows 11 with 16 GB ([issue #27](../../issues/27), [issue #43](../../issues/43)), **and on a GTX 1080, a GTX 1070 and a GTX 1060 6 GB**
-  with 8 GB ([issue #64](../../issues/64), [issue #44](../../issues/44), [issue #41](../../issues/41)). The others are not
+  with 8 GB ([issue #64](../../issues/64), [issue #44](../../issues/44), [issue #41](../../issues/41)), **and on a GTX 1050 Ti** with 4 GB ([issue #68](../../issues/68)). The others are not
   confirmed yet: [read this first](#gtx-10-and-titan-v).
 - **No Above 4G Decoding in your BIOS?** On a desktop PC it works without: with Windows from 1.9.3 on, with Linux from 1.9.5 on.
   It works on 15 real PCs so far, eleven with Intel processors from the 3rd to the 9th generation and
@@ -171,7 +171,7 @@ tell NVIDIA's driver to use a big window, and the card doesn't have one until th
 laptop), RTX 2070 Super, RTX 2080 Super, RTX 2080 Ti, RTX 3060 12 GB, GTX 1650 (also in a laptop), GTX 1660 Super, GTX 1660 Ti (in a
 laptop with Linux too), RTX 5060 Ti 16 GB, and AMD's RX 6750 GRE, RX 7600, RX 6600, RX 6600M, RX Vega 56, RX 580, RX 560, RX 470 and, with Linux, RX 5500 XT, in Windows 10 and 11. The others from RTX 20, GTX 16 and RX 400 on are
 not confirmed yet, and neither are [Intel's Arc cards](#intel-arc-cards).
-**New in 1.9.3:** [GTX 10 and the Titan V](#gtx-10-and-titan-v). A GTX 1080 Ti, a Titan Xp, a GTX 1080, a GTX 1070 and a GTX 1060 6 GB work, the others are not confirmed yet.
+**New in 1.9.3:** [GTX 10 and the Titan V](#gtx-10-and-titan-v). A GTX 1080 Ti, a Titan Xp, a GTX 1080, a GTX 1070, a GTX 1060 6 GB and a GTX 1050 Ti work, the others are not confirmed yet.
 **Not supported:** GTX 900 and older, and AMD's R9, R7 and older.
 
 <details>
@@ -214,6 +214,7 @@ not confirmed yet, and neither are [Intel's Arc cards](#intel-arc-cards).
 | GTX 1080 (GP104, `10de:1b80`) | 8 GB | ✅ Works in Windows 11 on an ASRock B850M Pro-A (Ryzen 5 9600X) with 1.9.6 and Secure Boot on: 8 GB, seen in Device Manager, [reported in issue #64](../../issues/64). [Read this first](#gtx-10-and-titan-v) |
 | GTX 1070 (GP104, `10de:1b81`) | 8 GB | ✅ Works in Windows 10 on an ASUS ROG Maximus V Gene (Core i7-3770K) without Above 4G Decoding, with 1.9.6 and Secure Boot on: 8192 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #44](../../issues/44). [Read this first](#gtx-10-and-titan-v) |
 | GTX 1060 6 GB (GP106, `10de:1c03`) | 8 GB | ✅ Works in Windows 10 on an ASUS D820MT (Core i5-6500) that has no setting for Above 4G Decoding, with 1.9.5 and Secure Boot on: 8192 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #41](../../issues/41). Works in Windows 11 too, on an Acer Predator PO3-600 (Core i7-8700) without that setting, with 1.9.6 and Secure Boot off: 8192 MB, seen in `nvidia-smi`, [reported in issue #62](../../issues/62). On another one (Gigabyte B650 EAGLE AX) a test version of 1.9.3 stopped before Windows, [reported in issue #19](../../issues/19). The check that stopped it is less strict now, but that PC has not tried it again yet. [Read this first](#gtx-10-and-titan-v) |
+| GTX 1050 Ti (GP107, `10de:1c82`) | 4 GB | ✅ Works in Windows 10 on an Intel board (Gigabyte H610M K DDR4, Core i5-12400F) with 1.9.6 and Secure Boot on: 4096 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #68](../../issues/68). [Read this first](#gtx-10-and-titan-v) |
 | Titan Xp (GP102, `10de:1b02`) | 16 GB | ✅ Works in Windows 11 on an AMD board (ASRock X570 Phantom Gaming-ITX/TB3, Ryzen 7 5700G) with 1.9.5 and Secure Boot on: 16384 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #43](../../issues/43). [Read this first](#gtx-10-and-titan-v) |
 | The other GTX 10, GT 1030, Titan X (Pascal), Titan V | As big as the card's memory | 🟠 From 1.9.3 on. As far as we know nobody has tried these anywhere yet |
 | GTX 900 and older | | ❌ Not supported: nobody has found a way yet, as far as we know |
@@ -667,14 +668,15 @@ and nothing in the BIOS or on the card.
 
 ## GTX 10 and Titan V
 
-> **This is new in 1.9.3. It works on five kinds of cards so far. On a
+> **This is new in 1.9.3. It works on six kinds of cards so far. On a
 > GTX 1080 Ti,** in Windows 11 with NVIDIA's driver 582.78: 16 GB instead of 256 MB, and the driver uses nearly all of it
 > ([issue #27](../../issues/27)). As far as we know, it is the first GTX 10 that runs Windows with the big window.
 > **On a Titan Xp,** in Windows 11 with the same driver: 16 GB too, and nearly all of it in use ([issue #43](../../issues/43)).
 > **On a GTX 1080,** in Windows 11 with driver 582.53: 8 GB ([issue #64](../../issues/64)).
 > **On a GTX 1070,** in Windows 10 with driver 582.78: 8 GB ([issue #44](../../issues/44)).
 > **On a GTX 1060 6 GB,** in Windows 10 with driver 576.80 and in Windows 11 with 582.78: 8 GB
-> ([issue #41](../../issues/41), [issue #62](../../issues/62)). The other
+> ([issue #41](../../issues/41), [issue #62](../../issues/62)).
+> **On a GTX 1050 Ti,** in Windows 10 with driver 581.80: 4 GB ([issue #68](../../issues/68)). The other
 > cards are not confirmed yet, so please [tell us](../../issues/new/choose) how it went, also if it stops. If Windows crashes
 > or stays dark, hold the power button, take the stick out and start again: then all is as before.
 
@@ -690,7 +692,7 @@ and nothing in the BIOS or on the card.
   register says what it should on your card. If not, it changes nothing.
 - **Errors in the report are normal.** On the 1080 Ti from 4 GB on, on the Titan Xp from 8 GB on, and on the 1080, the 1070 and the 1060 from 512 MB on, the card answers with an error of its own memory
   (`0xbad0ac...`) as long as NVIDIA's driver isn't running. Windows works there all the same.
-- **Which cards.** These are known to do it: GTX 1080 Ti, Titan Xp, GTX 1080, GTX 1070 and GTX 1060 6 GB in Windows, and Carl-Llewellyn's
+- **Which cards.** These are known to do it: GTX 1080 Ti, Titan Xp, GTX 1080, GTX 1070, GTX 1060 6 GB and GTX 1050 Ti in Windows, and Carl-Llewellyn's
   GTX 1080 Ti on Linux. That the other GTX 10 cards and the Titan V have it is our guess.
 - **It waits for a key.** On these cards the big window never comes by itself from the stick: you read a warning and
   press Enter.
@@ -1062,6 +1064,7 @@ about 10%, on two RTX 2080 Super.
 | RTX 2060 Super, the third one | another game | not measured | 53.7 fps (Off), 52.5 (On), 50.6 (1.5 GB), 53.5 (Full) | no gain from NVIDIA's setting, measured once at a quiet spot ([issue #65](../../issues/65)) |
 | GTX 1650 in a laptop | one game, online | 150.2 fps | 150.1 and 159.5 fps (Off), 148.3 and 156.3 (On) | not sure yet: the same in one round, about +6% in the other. The slowest 1% went from 69 to 77 and 88 fps, but without the big window it was measured only once ([issue #51](../../issues/51)) |
 | GTX 1080 | one game in 4K | 75 fps | 80 fps (1.5 GB) | about **+7%**, as its owner says ([issue #64](../../issues/64)) |
+| GTX 1050 Ti | one game | not measured | 28.0 fps (Off), 29.6 (On), 29.9 (1.5 GB), 30.1 (Full) | about **+6 to 8%** from NVIDIA's setting, and the slowest 1% up to 4.5% better, measured once ([issue #68](../../issues/68)) |
 | GTX 1080 Ti | one game | 70 fps | 80 fps | **+14%** ([issue #27](../../issues/27)) |
 | GTX 1080 Ti | two other games | 183 and 53 fps | 190 and 52.4 fps | +4% and -1%, too close to call ([issue #27](../../issues/27)) |
 | Titan Xp | one game | 104.9 fps | 104.3 fps (On), 104.0 (1.5 GB), 103.8 (Full) | the same on average, but the slowest 1% went from 61 to between 69 and 71 fps, measured once. The game's own benchmark says 106 fps before and 108 after ([issue #43](../../issues/43)) |

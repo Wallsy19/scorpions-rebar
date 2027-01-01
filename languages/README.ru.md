@@ -22,7 +22,7 @@
 
 | Состояние | Видеокарта |
 |---|---|
-| ✅ Работает (проверили мы или пользователи) | GTX 1650, GTX 1660 Super, GTX 1660 Ti, RTX 2060 6 GB, RTX 2060 12 GB, RTX 2060 Super, RTX 2070, RTX 2070 Super, RTX 2080 Super, RTX 2080 Ti, RTX 3060 12 GB, RTX 5060 Ti 16 GB, GTX 1060 6 GB, GTX 1070, GTX 1080, GTX 1080 Ti, Titan Xp, AMD RX 6750 GRE 12 GB, AMD RX 7600, AMD RX 6600, AMD RX 6600M, AMD RX 5500 XT, AMD RX 580, AMD RX 560 4 GB, AMD RX 470, AMD RX Vega 56 |
+| ✅ Работает (проверили мы или пользователи) | GTX 1650, GTX 1660 Super, GTX 1660 Ti, RTX 2060 6 GB, RTX 2060 12 GB, RTX 2060 Super, RTX 2070, RTX 2070 Super, RTX 2080 Super, RTX 2080 Ti, RTX 3060 12 GB, RTX 5060 Ti 16 GB, GTX 1050 Ti, GTX 1060 6 GB, GTX 1070, GTX 1080, GTX 1080 Ti, Titan Xp, AMD RX 6750 GRE 12 GB, AMD RX 7600, AMD RX 6600, AMD RX 6600M, AMD RX 5500 XT, AMD RX 580, AMD RX 560 4 GB, AMD RX 470, AMD RX Vega 56 |
 | 🟡 Ещё не проверено: расскажите нам, что получилось | Остальные RTX 20 и GTX 16; на платах, где в BIOS нет настройки Resizable BAR, — RTX 30, 40, 50 и AMD RX 400 – RX 9000, RX Vega, Radeon VII; остальные GTX 10 и Titan V — только начиная с версии 1.9.3 |
 | ❌ Невозможно | GTX 900 и старше; AMD R9, R7 и старше; графика, встроенная в процессор; платы без UEFI |
 

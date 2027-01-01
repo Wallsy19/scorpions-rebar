@@ -22,7 +22,7 @@ Scorpion's Rebar active le Resizable BAR (ReBAR) sur les cartes **NVIDIA** et **
 
 | État | Carte |
 |---|---|
-| ✅ Compatible (testé par nous ou par des utilisateurs) | GTX 1650, GTX 1660 Super, GTX 1660 Ti, RTX 2060 6 GB, RTX 2060 12 GB, RTX 2060 Super, RTX 2070, RTX 2070 Super, RTX 2080 Super, RTX 2080 Ti, RTX 3060 12 GB, RTX 5060 Ti 16 GB, GTX 1060 6 GB, GTX 1070, GTX 1080, GTX 1080 Ti, Titan Xp, AMD RX 6750 GRE 12 GB, AMD RX 7600, AMD RX 6600, AMD RX 6600M, AMD RX 5500 XT, AMD RX 580, AMD RX 560 4 GB, AMD RX 470, AMD RX Vega 56 |
+| ✅ Compatible (testé par nous ou par des utilisateurs) | GTX 1650, GTX 1660 Super, GTX 1660 Ti, RTX 2060 6 GB, RTX 2060 12 GB, RTX 2060 Super, RTX 2070, RTX 2070 Super, RTX 2080 Super, RTX 2080 Ti, RTX 3060 12 GB, RTX 5060 Ti 16 GB, GTX 1050 Ti, GTX 1060 6 GB, GTX 1070, GTX 1080, GTX 1080 Ti, Titan Xp, AMD RX 6750 GRE 12 GB, AMD RX 7600, AMD RX 6600, AMD RX 6600M, AMD RX 5500 XT, AMD RX 580, AMD RX 560 4 GB, AMD RX 470, AMD RX Vega 56 |
 | 🟡 Pas encore testé : dites-nous ce que ça donne | Les autres RTX 20 et GTX 16 ; les RTX 30, 40 et 50 et les AMD RX 400 à RX 9000, RX Vega et Radeon VII, si le BIOS de la carte mère n'a pas l'option Resizable BAR ; les autres GTX 10 et la Titan V, seulement à partir de la version 1.9.3 |
 | ❌ Incompatible | GTX 900 et plus anciennes ; AMD R9, R7 et plus anciennes ; puces graphiques intégrées au processeur ; cartes mères sans UEFI |
 

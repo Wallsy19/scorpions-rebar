@@ -22,7 +22,7 @@ Egy pendrive Resizable BAR-t ad az **NVIDIA** és **AMD** kártyáknak ott, ahol
 
 | Állapot | Kártya |
 |---|---|
-| ✅ Működik (mi vagy a felhasználók kipróbálták) | GTX 1650, GTX 1660 Super, GTX 1660 Ti, RTX 2060 6 GB, RTX 2060 12 GB, RTX 2060 Super, RTX 2070, RTX 2070 Super, RTX 2080 Super, RTX 2080 Ti, RTX 3060 12 GB, RTX 5060 Ti 16 GB, GTX 1060 6 GB, GTX 1070, GTX 1080, GTX 1080 Ti, Titan Xp, AMD RX 6750 GRE 12 GB, AMD RX 7600, AMD RX 6600, AMD RX 6600M, AMD RX 5500 XT, AMD RX 580, AMD RX 560 4 GB, AMD RX 470, AMD RX Vega 56 |
+| ✅ Működik (mi vagy a felhasználók kipróbálták) | GTX 1650, GTX 1660 Super, GTX 1660 Ti, RTX 2060 6 GB, RTX 2060 12 GB, RTX 2060 Super, RTX 2070, RTX 2070 Super, RTX 2080 Super, RTX 2080 Ti, RTX 3060 12 GB, RTX 5060 Ti 16 GB, GTX 1050 Ti, GTX 1060 6 GB, GTX 1070, GTX 1080, GTX 1080 Ti, Titan Xp, AMD RX 6750 GRE 12 GB, AMD RX 7600, AMD RX 6600, AMD RX 6600M, AMD RX 5500 XT, AMD RX 580, AMD RX 560 4 GB, AMD RX 470, AMD RX Vega 56 |
 | 🟡 Még nem próbálták: írja meg, hogy ment | A többi RTX 20 és GTX 16; olyan alaplapon, amelynek BIOS-ában nincs Resizable BAR beállítás, az RTX 30, 40 és 50, valamint az AMD RX 400-tól RX 9000-ig, az RX Vega és a Radeon VII; a többi GTX 10 és a Titan V, csak az 1.9.3-as verziótól |
 | ❌ Nem lehetséges | GTX 900 és régebbiek; AMD R9, R7 és régebbiek; a processzorba épített videochipek; UEFI nélküli alaplapok |
 
