@@ -1230,7 +1230,7 @@ two, Linux live sticks, a start program that changes the
 screen's mode, a start through shim, the firmware's own list of systems, and every failure we could
 think of. That proves its logic, not your hardware.
 
-The table for sleep also ran in the interpreter of [ACPICA](https://github.com/acpica/acpica), with our own PC's
+The table for sleep also ran in the interpreter of [ACPICA](https://github.com/open-acpica/acpica), with our own PC's
 tables and those of a real Intel board (Gigabyte Z390 UD), and a made-up card that wakes up late, never answers, or
 forgets its size again. Which boards it fits comes from the tables that
 [linux-hardware.org's users](https://github.com/linuxhw/ACPI) shared. The table for boards without Above 4G Decoding
