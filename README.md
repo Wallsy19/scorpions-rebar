@@ -1,6 +1,6 @@
 ![Scorpion's Rebar: from 256 MB to the full window, for NVIDIA and AMD cards](logo/banner.png)
 
-[![Support me on Ko-fi](https://img.shields.io/badge/Support_me_on-Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/wallsy24) [![Donate crypto](https://img.shields.io/badge/Donate-Crypto-F7931A?style=for-the-badge&logo=bitcoin&logoColor=white)](#donate) [![Release (Stable)](https://img.shields.io/badge/Release-Stable-555555?style=for-the-badge)](../../releases/latest) [![Licence: GPL 3.0](https://img.shields.io/badge/Licence-GPL_3.0-B51512?style=for-the-badge)](#licence)
+[![Support me on Ko-fi](https://img.shields.io/badge/Support_me_on-Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/wallsy24) [![Donate crypto](https://img.shields.io/badge/Donate-Crypto-F7931A?style=for-the-badge&logo=bitcoin&logoColor=white)](#donate) [![Donation wall](https://img.shields.io/badge/Donation-Wall-2E9E4F?style=for-the-badge&logo=githubsponsors&logoColor=white)](#donation-wall) [![Release (Stable)](https://img.shields.io/badge/Release-Stable-555555?style=for-the-badge)](../../releases/latest) [![Licence: GPL 3.0](https://img.shields.io/badge/Licence-GPL_3.0-B51512?style=for-the-badge)](#licence)
 
 [![English](https://img.shields.io/badge/English-E0211E?style=for-the-badge)](README.md) [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-555555?style=for-the-badge)](languages/README.zh-CN.md) [![Español](https://img.shields.io/badge/Espa%C3%B1ol-555555?style=for-the-badge)](languages/README.es.md) [![Português (Brasil)](https://img.shields.io/badge/Portugu%C3%AAs_%28Brasil%29-555555?style=for-the-badge)](languages/README.pt-BR.md) [![Русский](https://img.shields.io/badge/%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-555555?style=for-the-badge)](languages/README.ru.md) [![Türkçe](https://img.shields.io/badge/T%C3%BCrk%C3%A7e-555555?style=for-the-badge)](languages/README.tr.md) [![Français](https://img.shields.io/badge/Fran%C3%A7ais-555555?style=for-the-badge)](languages/README.fr.md) [![日本語](https://img.shields.io/badge/%E6%97%A5%E6%9C%AC%E8%AA%9E-555555?style=for-the-badge)](languages/README.ja.md) [![Magyar](https://img.shields.io/badge/Magyar-555555?style=for-the-badge)](languages/README.hu.md)
 
@@ -1611,6 +1611,24 @@ f1hxud54a7cfsyiofqt5dbuzjn5zvlgn6z6yvudgq
 <img src="logo/donate-fil.png" width="220" alt="QR code with the Filecoin address above">
 
 </details>
+
+### Donation wall
+
+Everyone here helped to keep this going. Thank you, it really means a lot to me! ❤️
+
+| | Who | When |
+|---|---|---|
+| 🥇 | **A kind stranger**, the very first donation ever | January 2027 |
+
+**Want to be on it?** Any amount counts, and I never show how much it was. After you donated, send a mail to
+[Wallsy24@proton.me](mailto:Wallsy24@proton.me?subject=Donation%20wall) with:
+
+- a screenshot of your donation. Please cover your address, card number and anything else that's private
+- the name you want on the wall. A nickname is fine
+
+If you'd rather stay anonymous, you don't have to do anything.
+
+[![Donate on Ko-fi](https://img.shields.io/badge/Donate_on-Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/wallsy24) [![Get on the wall](https://img.shields.io/badge/Get_on_the_wall-Send_a_mail-2E9E4F?style=for-the-badge&logo=protonmail&logoColor=white)](mailto:Wallsy24@proton.me?subject=Donation%20wall)
 
 ## Licence
 
