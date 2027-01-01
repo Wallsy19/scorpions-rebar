@@ -43,7 +43,7 @@ real card yet. A small program on the stick opens the window, then starts Window
 > [!TIP]
 > **New: no Above 4G Decoding in your BIOS? You don't need it anymore.** Since [version 1.9.3](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.3), the program
 > makes the room for the big window itself, still with nothing flashed. An RTX 3060 got its full 16 GB like that, on an old
-> Gigabyte Z97M-DS3H that doesn't have the setting at all ([issue #12](../../issues/12)). It works with Windows, and from [1.9.5](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.5) on with Linux too, so far on desktop PCs only. It fits
+> Gigabyte Z97M-DS3H that doesn't have the setting at all ([issue #12](../../issues/12)). It works with Windows, and from [1.9.5](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.5) on with Linux too. Laptops need the [test version](../../releases/tag/v1.9.7-test.2). It fits
 > most boards we checked, but not all: [read this first](#boards-without-above-4g-decoding).
 >
 > **Also new: the first four cards of the GTX 10 generation work.** A GTX 1080 Ti and a Titan Xp run Windows 11 with the full 16 GB
@@ -203,6 +203,7 @@ not confirmed yet, and neither are [Intel's Arc cards](#intel-arc-cards).
 | GTX 1660 Ti (TU116, `10de:2182`) | 8 GB | ✅ Works in Windows 11 on an AMD board (ASRock B450M-HDV R4.0, Ryzen 5 1600 AF) with Secure Boot off: 8 GB in the report, and Resizable BAR shows as on, as its owner says, [reported in issue #17](../../issues/17) |
 | GTX 1660 (TU116) | 8 GB | 🟢 Expected to work: same chip as the three above. Not reported yet, so please [tell us](../../issues/new/choose) |
 | GTX 1650 in a laptop (TU117, `10de:1f91`) | 4 GB | ✅ Works in Windows 10 on a laptop with an Intel Core i5-9300H, with Secure Boot off: 4 GB in the report, [reported in issue #26](../../issues/26). A laptop [needs more care](#laptops) |
+| GTX 1650 in a laptop (TU117, `10de:1f99`) | 4 GB | ✅ Works in Windows 11 on an HP 15-ec2021ax (Ryzen 5 4600H) without Above 4G Decoding, with the test version [1.9.7-test.2](../../releases/tag/v1.9.7-test.2) and Secure Boot off: 4096 MB, seen in GPU-Z, [reported in issue #51](../../issues/51). A laptop [needs more care](#laptops) |
 | GTX 1630 (TU117) | 4 GB | 🟡 Same chip as the GTX 1650 above, not tried yet |
 | RTX 3060 12 GB (`10de:2504`) | 16 GB | ✅ Works in Windows on an AMD board (Gigabyte B450 AORUS ELITE, Ryzen 5 2600X) with 1.9.1 and 1.9.2: 16384 MB, seen in GPU-Z, [reported in discussion #8](../../discussions/8). Works in Windows 11 too on an Intel board whose BIOS has no Above 4G Decoding at all, as its owner says (Gigabyte Z97M-DS3H, Core i5-4690K), from 1.9.3 on: 16384 MB, seen in GPU-Z, [reported in issue #12](../../issues/12). The first RTX 30 card with this program |
 | RTX 5060 Ti 16 GB | 16 GB | ✅ Works in Windows 10 on an ASUS H81M-D that has no Above 4G Decoding, as its owner says. An RTX 5070 Ti is in the same PC, on an adapter in a small slot, and has 4 GB, [reported in issue #53](../../issues/53) |
@@ -699,7 +700,7 @@ and nothing in the BIOS or on the card.
 ## Boards without Above 4G Decoding
 
 > **This is new in 1.9.3 for Windows, and in [1.9.5](../../releases/tag/v1.9.5) for Linux too.** It works on
-> twelve real PCs so far, ten with Intel processors and two with a Ryzen (the box below lists them). The first was a Gigabyte Z97M-DS3H that has no
+> thirteen real PCs so far, ten with Intel processors and three with a Ryzen, one of them a laptop (the box below lists them). The first was a Gigabyte Z97M-DS3H that has no
 > such setting at all: its RTX 3060 got the full 16 GB ([issue #12](../../issues/12)). **With Linux it works on four of them so far,** with
 > an RX 6600 ([issue #28](../../issues/28)), an RTX 2060 Super ([issue #21](../../issues/21)), an RX 5500 XT ([issue #40](../../issues/40)) and an RX 7600 ([issue #45](../../issues/45)). 1.9.3 and 1.9.4 start Linux
 > with the small window there, as always. If Windows crashes or restarts by itself, hold the power
@@ -734,6 +735,7 @@ and nothing in the BIOS or on the card.
   | Medion P2A4-EM, from 1.9.6 on | Ryzen 5 1600 | RX 5500 XT | 8 GB, in Linux ([issue #40](../../issues/40)) |
   | HP 870E, with the test version 1.9.7-test.1 | Ryzen 5 5600G | RX 7600 | 8 GB ([issue #45](../../issues/45)) |
   | ASUS H81M-D | not told | RTX 5060 Ti 16 GB | 16 GB ([issue #53](../../issues/53)) |
+  | HP 15-ec2021ax, a laptop, with the test version 1.9.7-test.2 | Ryzen 5 4600H | GTX 1650 | 4 GB ([issue #51](../../issues/51)) |
 
   On the two ASUS boards the setting is on, but the BIOS puts nothing above 4 GB all the same.
 - **Linux:** on the HP 805F with its RX 6600, CachyOS runs with the 8 GB and has been stable so far, as its owner says. GRUB's
@@ -753,8 +755,8 @@ and nothing in the BIOS or on the card.
   Windows runs, until the next restart. The program checks them all, and if they are not right, it stops before the window
   and puts everything back. It works on that board, on the HP 805F and on the ASUS D820MT.
 - **Which boards.** We looked at the tables of 74 real desktop boards, and it fits 65 of them. Laptops can try it from the
-  test version [1.9.7-test.2](../../releases/tag/v1.9.7-test.2) on: it fits 184 of 190 we looked at. On the first real one, an HP 15-ec2021ax with a GTX 1650 and a
-  Ryzen 5 4600H, the 4 GB window opened; how Windows runs with it we do not know yet ([issue #51](../../issues/51)). It does not
+  test version [1.9.7-test.2](../../releases/tag/v1.9.7-test.2) on: it fits 184 of 190 we looked at. It works on the first real one, an HP 15-ec2021ax with a
+  GTX 1650 and a Ryzen 5 4600H ([issue #51](../../issues/51)). It does not
   fit most boards for Intel's X processors (X99, X299) and AMD's Threadripper. On an AMD board the processor also has
   to pass these addresses on to the card without the setting. The program reads that from the processor. On the first
   such board it works from 1.9.6 on, with a Ryzen 5 1600 and Linux ([issue #40](../../issues/40)). The second one, a Ryzen 5 5600G, runs Windows 11 and Linux
@@ -880,7 +882,7 @@ setup whether the card still stays awake.
 whether the big window is possible. 1.9.6 always says no to a laptop where *nothing lies above 4 GB*. From the test version
 [1.9.7-test.2](../../releases/tag/v1.9.7-test.2) on, it uses the
 [way for boards without the setting](#boards-without-above-4g-decoding) there too. By the tables of 190 real laptops it fits nearly
-all of them. On the first real one, an HP with a GTX 1650, the window opened, but **we do not know yet how Windows runs with it**
+all of them. **It works on the first real one,** an HP 15-ec2021ax with a GTX 1650: 4 GB in Windows 11
 ([issue #51](../../issues/51)). Please do
 not use tools that change hidden BIOS settings: one owner's laptop [no longer works](https://github.com/terminatorul/NvStrapsReBar/issues/79) after a wrong one.
 
