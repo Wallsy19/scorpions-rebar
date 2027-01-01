@@ -46,9 +46,9 @@ real card yet. A small program on the stick opens the window, then starts Window
 > Gigabyte Z97M-DS3H that doesn't have the setting at all ([issue #12](../../issues/12)). It works with Windows, and from [1.9.5](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.5) on with Linux too. Laptops need the [test version](../../releases/tag/v1.9.7-test.3). It fits
 > most boards we checked, but not all: [read this first](#boards-without-above-4g-decoding).
 >
-> **Also new: the first four cards of the GTX 10 generation work.** A GTX 1080 Ti and a Titan Xp run Windows 11 with the full 16 GB
-> ([issue #27](../../issues/27), [issue #43](../../issues/43)), and a GTX 1070
-> and a GTX 1060 6 GB run Windows 10 with 8 GB ([issue #44](../../issues/44), [issue #41](../../issues/41)). That's in there since 1.9.3 as well. [More about GTX 10](#gtx-10-and-titan-v).
+> **Also new: the first five cards of the GTX 10 generation work.** A GTX 1080 Ti and a Titan Xp run Windows 11 with the full 16 GB
+> ([issue #27](../../issues/27), [issue #43](../../issues/43)), and a GTX 1080, a GTX 1070
+> and a GTX 1060 6 GB run Windows with 8 GB ([issue #64](../../issues/64), [issue #44](../../issues/44), [issue #41](../../issues/41)). That's in there since 1.9.3 as well. [More about GTX 10](#gtx-10-and-titan-v).
 
 **Want to reach me privately?** Write to [Wallsy24@proton.me](mailto:Wallsy24@proton.me). If something does
 not work, an [issue](../../issues/new/choose) is still the best place: others with the same card can find it.
@@ -112,12 +112,12 @@ the reports stay in English.
   and an RX 5500 XT ([issue #40](../../issues/40)). **The others are not tried yet**: press
   **R** first for a report that changes nothing, and [send it to us](../../issues/new/choose).
 - **GTX 10 and Titan V:** new in 1.9.3.
-  **It works on a GTX 1080 Ti and a Titan Xp,** in Windows 11 with 16 GB ([issue #27](../../issues/27), [issue #43](../../issues/43)), **and on a GTX 1070 and a GTX 1060 6 GB,** in Windows 10
-  with 8 GB ([issue #44](../../issues/44), [issue #41](../../issues/41)). The others are not
+  **It works on a GTX 1080 Ti and a Titan Xp,** in Windows 11 with 16 GB ([issue #27](../../issues/27), [issue #43](../../issues/43)), **and on a GTX 1080, a GTX 1070 and a GTX 1060 6 GB**
+  with 8 GB ([issue #64](../../issues/64), [issue #44](../../issues/44), [issue #41](../../issues/41)). The others are not
   confirmed yet: [read this first](#gtx-10-and-titan-v).
 - **No Above 4G Decoding in your BIOS?** On a desktop PC it works without: with Windows from 1.9.3 on, with Linux from 1.9.5 on.
-  It works on ten real PCs so far, nine with Intel processors from the 3rd to the 9th generation and, from 1.9.6 on,
-  a first one with a Ryzen: please read
+  It works on 15 real PCs so far, eleven with Intel processors from the 3rd to the 9th generation and
+  four with a Ryzen: please read
   [Boards without Above 4G Decoding](#boards-without-above-4g-decoding) first.
 - **Intel Arc:** new in 1.9.1, for the A310 to A770, B570 and B580.
   **Nobody has tried it on a real Arc card yet:** please read [Intel Arc cards](#intel-arc-cards) first.
@@ -171,7 +171,7 @@ tell NVIDIA's driver to use a big window, and the card doesn't have one until th
 laptop), RTX 2070 Super, RTX 2080 Super, RTX 2080 Ti, RTX 3060 12 GB, GTX 1650 (also in a laptop), GTX 1660 Super, GTX 1660 Ti (in a
 laptop with Linux too), RTX 5060 Ti 16 GB, and AMD's RX 6750 GRE, RX 7600, RX 6600, RX 6600M, RX Vega 56, RX 580, RX 560, RX 470 and, with Linux, RX 5500 XT, in Windows 10 and 11. The others from RTX 20, GTX 16 and RX 400 on are
 not confirmed yet, and neither are [Intel's Arc cards](#intel-arc-cards).
-**New in 1.9.3:** [GTX 10 and the Titan V](#gtx-10-and-titan-v). A GTX 1080 Ti, a Titan Xp, a GTX 1070 and a GTX 1060 6 GB work, the others are not confirmed yet.
+**New in 1.9.3:** [GTX 10 and the Titan V](#gtx-10-and-titan-v). A GTX 1080 Ti, a Titan Xp, a GTX 1080, a GTX 1070 and a GTX 1060 6 GB work, the others are not confirmed yet.
 **Not supported:** GTX 900 and older, and AMD's R9, R7 and older.
 
 <details>
@@ -199,20 +199,21 @@ not confirmed yet, and neither are [Intel's Arc cards](#intel-arc-cards).
 | Titan RTX (TU102) | 32 GB | 🟡 Same chip as the RTX 2080 Ti above, not tried yet |
 | GTX 1650 Super (TU116) | 4 GB | 🟡 The same register works on Linux, [reported in NvStrapsReBar #34](https://github.com/terminatorul/NvStrapsReBar/issues/34#issuecomment-7652711760); not tried with this program |
 | GTX 1660 Ti in a laptop (TU116, `10de:2191`) | 8 GB | ✅ Works on Linux (Nobara 44), on a Lenovo Legion 5 15ARH05H with Secure Boot off: Resizable BAR shows as on, as its owner says, [reported in issue #11](../../issues/11). Not tried in Windows yet, where a laptop [needs more care](#laptops) |
-| GTX 1660 Super (TU116, `10de:21c4`) | 8 GB | ✅ Works in Windows 11 with Secure Boot off: 8192 MB, seen in `nvidia-smi`. It is a desktop card on an adapter in the M.2 slot of a laptop, an MSI GP65 Leopard 10SFK (Core i7-10750H), [reported in issue #15](../../issues/15). Another one works in a desktop PC with Windows 11 and Secure Boot off (Gigabyte B460M DS3H V2, Core i5-10400F): 8 GB, [reported in issue #32](../../issues/32). A third one works on an AMD board (ASRock B450M Pro4 R2.0, Ryzen 5 3600) with 1.9.2: 8192 MB, as its owner says, [reported in discussion #35](../../discussions/35). A fourth one gets its 8 GB too (ASRock B550M Pro4, Ryzen 7 5700X), but the processor stays at 3400 MHz there after a start with the stick, and we don't know why yet, [reported in issue #48](../../issues/48) |
+| GTX 1660 Super (TU116, `10de:21c4`) | 8 GB | ✅ Works in Windows 11 with Secure Boot off: 8192 MB, seen in `nvidia-smi`. It is a desktop card on an adapter in the M.2 slot of a laptop, an MSI GP65 Leopard 10SFK (Core i7-10750H), [reported in issue #15](../../issues/15). Another one works in a desktop PC with Windows 11 and Secure Boot off (Gigabyte B460M DS3H V2, Core i5-10400F): 8 GB, [reported in issue #32](../../issues/32). A third one works on an AMD board (ASRock B450M Pro4 R2.0, Ryzen 5 3600) with 1.9.2: 8192 MB, as its owner says, [reported in discussion #35](../../discussions/35). A fourth one gets its 8 GB too (ASRock B550M Pro4, Ryzen 7 5700X), but the processor stays at 3400 MHz there after a start with the stick, and we don't know why yet, [reported in issue #48](../../issues/48). A fifth one works on a Gigabyte AB350N-Gaming WIFI (Ryzen 5 1600 AF), whose BIOS put nothing above 4 GB, with the test version [1.9.7-test.3](../../releases/tag/v1.9.7-test.3): 8192 MB, seen in GPU-Z, [reported in issue #54](../../issues/54) |
 | GTX 1660 Ti (TU116, `10de:2182`) | 8 GB | ✅ Works in Windows 11 on an AMD board (ASRock B450M-HDV R4.0, Ryzen 5 1600 AF) with Secure Boot off: 8 GB in the report, and Resizable BAR shows as on, as its owner says, [reported in issue #17](../../issues/17) |
 | GTX 1660 (TU116) | 8 GB | 🟢 Expected to work: same chip as the three above. Not reported yet, so please [tell us](../../issues/new/choose) |
 | GTX 1650 in a laptop (TU117, `10de:1f91`) | 4 GB | ✅ Works in Windows 10 on a laptop with an Intel Core i5-9300H, with Secure Boot off: 4 GB in the report, [reported in issue #26](../../issues/26). A laptop [needs more care](#laptops) |
-| GTX 1650 in a laptop (TU117, `10de:1f99`) | 4 GB | ✅ Works in Windows 11 on an HP 15-ec2021ax (Ryzen 5 4600H) without Above 4G Decoding, with the test version 1.9.7-test.2 and Secure Boot off: 4096 MB, seen in GPU-Z, [reported in issue #51](../../issues/51). A laptop [needs more care](#laptops) |
+| GTX 1650 in a laptop (TU117, `10de:1f99`) | 4 GB | ✅ Works in Windows 11 on an HP 15-ec2021ax (Ryzen 5 4600H) without Above 4G Decoding, with the test version 1.9.7-test.2 and Secure Boot off: 4096 MB, seen in GPU-Z, [reported in issue #51](../../issues/51). Works in Windows 10 too, on an MSI GF63 Thin 9SCXR with 1.9.6 and Secure Boot off: 4 GB in the report, and Resizable BAR shows as on, as its owner says, [reported in issue #63](../../issues/63). A laptop [needs more care](#laptops) |
 | GTX 1630 (TU117) | 4 GB | 🟡 Same chip as the GTX 1650 above, not tried yet |
 | RTX 3060 12 GB (`10de:2504`) | 16 GB | ✅ Works in Windows on an AMD board (Gigabyte B450 AORUS ELITE, Ryzen 5 2600X) with 1.9.1 and 1.9.2: 16384 MB, seen in GPU-Z, [reported in discussion #8](../../discussions/8). Works in Windows 11 too on an Intel board whose BIOS has no Above 4G Decoding at all, as its owner says (Gigabyte Z97M-DS3H, Core i5-4690K), from 1.9.3 on: 16384 MB, seen in GPU-Z, [reported in issue #12](../../issues/12). The first RTX 30 card with this program |
-| RTX 5060 Ti 16 GB | 16 GB | ✅ Works in Windows 10 on an ASUS H81M-D that has no Above 4G Decoding, as its owner says. An RTX 5070 Ti is in the same PC, on an adapter in a small slot, and has 4 GB, [reported in issue #53](../../issues/53) |
+| RTX 5060 Ti 16 GB | 16 GB | ✅ Works in Windows 10 on an ASUS H81M-D that has no Above 4G Decoding, as its owner says. An RTX 5070 Ti is in the same PC, on an adapter in a small slot, and has 4 GB. The report shows both windows, [reported in issue #53](../../issues/53) |
 | RTX 30, 40 and 50, on a board **without** a Resizable BAR setting | As big as the card's memory (RTX 3080 10 GB: 16 GB) | 🟡 The card offers these sizes itself; the program asks for them as such a BIOS would. Works on the RTX 3060 and the RTX 5060 Ti above; the others are not tried yet, so please [tell us](../../issues/new/choose) |
 | RTX 30, 40 and 50, on a board **with** a Resizable BAR setting | | Use the BIOS setting: it is the board maker's own way, and needs no stick |
 | RTX 3060 Ti, 3070, 3080, 3090 whose own firmware has no Resizable BAR (some early ones) | | 🟡 New in the test version [1.9.7-test.3](../../releases/tag/v1.9.7-test.3): the program asks for the big window through the same register as on RTX 20 cards, if the card has it. That works in Linux on two RTX 3080 with 20 GB ([geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize)); nobody has tried it in Windows yet. Up to 1.9.6 the program changes nothing on these cards |
 | GTX 1080 Ti (GP102, `10de:1b06`) | 16 GB | ✅ Works in Windows 11 from 1.9.3 on, on an AMD board (Gigabyte A520M K V2, Ryzen 5 5500) with Secure Boot on: 16384 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #27](../../issues/27). *GPU-Z* says *Enabled* and *Unsupported GPU* there. On Linux [Carl-Llewellyn](https://github.com/Carl-Llewellyn/1080ti-resizableBAR) did it first. [Read this first](#gtx-10-and-titan-v) |
+| GTX 1080 (GP104, `10de:1b80`) | 8 GB | ✅ Works in Windows 11 on an ASRock B850M Pro-A (Ryzen 5 9600X) with 1.9.6 and Secure Boot on: 8 GB, seen in Device Manager, [reported in issue #64](../../issues/64). [Read this first](#gtx-10-and-titan-v) |
 | GTX 1070 (GP104, `10de:1b81`) | 8 GB | ✅ Works in Windows 10 on an ASUS ROG Maximus V Gene (Core i7-3770K) without Above 4G Decoding, with 1.9.6 and Secure Boot on: 8192 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #44](../../issues/44). [Read this first](#gtx-10-and-titan-v) |
-| GTX 1060 6 GB (GP106, `10de:1c03`) | 8 GB | ✅ Works in Windows 10 on an ASUS D820MT (Core i5-6500) that has no setting for Above 4G Decoding, with 1.9.5 and Secure Boot on: 8192 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #41](../../issues/41). On another one (Gigabyte B650 EAGLE AX) a test version of 1.9.3 stopped before Windows, [reported in issue #19](../../issues/19). The check that stopped it is less strict now, but that PC has not tried it again yet. [Read this first](#gtx-10-and-titan-v) |
+| GTX 1060 6 GB (GP106, `10de:1c03`) | 8 GB | ✅ Works in Windows 10 on an ASUS D820MT (Core i5-6500) that has no setting for Above 4G Decoding, with 1.9.5 and Secure Boot on: 8192 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #41](../../issues/41). Works in Windows 11 too, on an Acer Predator PO3-600 (Core i7-8700) without that setting, with 1.9.6 and Secure Boot off: 8192 MB, seen in `nvidia-smi`, [reported in issue #62](../../issues/62). On another one (Gigabyte B650 EAGLE AX) a test version of 1.9.3 stopped before Windows, [reported in issue #19](../../issues/19). The check that stopped it is less strict now, but that PC has not tried it again yet. [Read this first](#gtx-10-and-titan-v) |
 | Titan Xp (GP102, `10de:1b02`) | 16 GB | ✅ Works in Windows 11 on an AMD board (ASRock X570 Phantom Gaming-ITX/TB3, Ryzen 7 5700G) with 1.9.5 and Secure Boot on: 16384 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #43](../../issues/43). [Read this first](#gtx-10-and-titan-v) |
 | The other GTX 10, GT 1030, Titan X (Pascal), Titan V | As big as the card's memory | 🟠 From 1.9.3 on. As far as we know nobody has tried these anywhere yet |
 | GTX 900 and older | | ❌ Not supported: nobody has found a way yet, as far as we know |
@@ -306,8 +307,9 @@ without the help of Above 4G Decoding an ASUS Z97-P ([issue #14](../../issues/14
 Gigabyte Z97M-DS3H ([issue #12](../../issues/12)), a Gigabyte GA-B250M-D3H ([issue #21](../../issues/21)), a Gigabyte GA-B75M-D3H
 ([issue #10](../../issues/10)), an MSI Z97 Gaming 5 ([issue #38](../../issues/38)), an ASUS ROG Maximus V Gene ([issue #44](../../issues/44)) and an HP 805F ([issue #28](../../issues/28)). From 1.9.6 on also
 a first AMD board without that help, a Medion P2A4-EM with a Ryzen 5 1600, in CachyOS ([issue #40](../../issues/40)).
-Other Intel and AMD boards, the other RTX 30 and newer cards, the other AMD cards, and
-PCs with two or more cards have only been tried in simulation, so a report from such a PC helps the most.
+A first PC with two cards works too ([issue #53](../../issues/53)).
+Other Intel and AMD boards, the other RTX 30 and newer cards, and the other AMD cards
+have only been tried in simulation, so a report from such a PC helps the most.
 
 </details>
 
@@ -663,12 +665,14 @@ and nothing in the BIOS or on the card.
 
 ## GTX 10 and Titan V
 
-> **This is new in 1.9.3. It works on four cards so far. On a
+> **This is new in 1.9.3. It works on five kinds of cards so far. On a
 > GTX 1080 Ti,** in Windows 11 with NVIDIA's driver 582.78: 16 GB instead of 256 MB, and the driver uses nearly all of it
 > ([issue #27](../../issues/27)). As far as we know, it is the first GTX 10 that runs Windows with the big window.
 > **On a Titan Xp,** in Windows 11 with the same driver: 16 GB too, and nearly all of it in use ([issue #43](../../issues/43)).
-> **On a GTX 1070,** in Windows 10 with the same driver: 8 GB ([issue #44](../../issues/44)).
-> **On a GTX 1060 6 GB,** in Windows 10 with driver 576.80: 8 GB ([issue #41](../../issues/41)). The other
+> **On a GTX 1080,** in Windows 11 with driver 582.53: 8 GB ([issue #64](../../issues/64)).
+> **On a GTX 1070,** in Windows 10 with driver 582.78: 8 GB ([issue #44](../../issues/44)).
+> **On a GTX 1060 6 GB,** in Windows 10 with driver 576.80 and in Windows 11 with 582.78: 8 GB
+> ([issue #41](../../issues/41), [issue #62](../../issues/62)). The other
 > cards are not confirmed yet, so please [tell us](../../issues/new/choose) how it went, also if it stops. If Windows crashes
 > or stays dark, hold the power button, take the stick out and start again: then all is as before.
 
@@ -682,9 +686,9 @@ and nothing in the BIOS or on the card.
 - **What this program does.** It sets that register too, and then checks that the card really answers far behind the
   first 256 MB. If it doesn't, everything is put back, and the screen says so. It also looks first if the
   register says what it should on your card. If not, it changes nothing.
-- **Errors in the report are normal.** On the 1080 Ti from 4 GB on, on the Titan Xp from 8 GB on, and on the 1070 and the 1060 from 512 MB on, the card answers with an error of its own memory
+- **Errors in the report are normal.** On the 1080 Ti from 4 GB on, on the Titan Xp from 8 GB on, and on the 1080, the 1070 and the 1060 from 512 MB on, the card answers with an error of its own memory
   (`0xbad0ac...`) as long as NVIDIA's driver isn't running. Windows works there all the same.
-- **Which cards.** Five are known to do it: a GTX 1080 Ti, a Titan Xp, a GTX 1070 and a GTX 1060 6 GB in Windows, and Carl-Llewellyn's
+- **Which cards.** These are known to do it: GTX 1080 Ti, Titan Xp, GTX 1080, GTX 1070 and GTX 1060 6 GB in Windows, and Carl-Llewellyn's
   GTX 1080 Ti on Linux. That the other GTX 10 cards and the Titan V have it is our guess.
 - **It waits for a key.** On these cards the big window never comes by itself from the stick: you read a warning and
   press Enter.
@@ -700,7 +704,7 @@ and nothing in the BIOS or on the card.
 ## Boards without Above 4G Decoding
 
 > **This is new in 1.9.3 for Windows, and in [1.9.5](../../releases/tag/v1.9.5) for Linux too.** It works on
-> thirteen real PCs so far, ten with Intel processors and three with a Ryzen, one of them a laptop (the box below lists them). The first was a Gigabyte Z97M-DS3H that has no
+> 15 real PCs so far, eleven with Intel processors and four with a Ryzen, one of them a laptop (the box below lists them). The first was a Gigabyte Z97M-DS3H that has no
 > such setting at all: its RTX 3060 got the full 16 GB ([issue #12](../../issues/12)). **With Linux it works on four of them so far,** with
 > an RX 6600 ([issue #28](../../issues/28)), an RTX 2060 Super ([issue #21](../../issues/21)), an RX 5500 XT ([issue #40](../../issues/40)) and an RX 7600 ([issue #45](../../issues/45)). 1.9.3 and 1.9.4 start Linux
 > with the small window there, as always. If Windows crashes or restarts by itself, hold the power
@@ -735,6 +739,8 @@ and nothing in the BIOS or on the card.
   | Medion P2A4-EM, from 1.9.6 on | Ryzen 5 1600 | RX 5500 XT | 8 GB, in Linux ([issue #40](../../issues/40)) |
   | HP 870E, with the test version 1.9.7-test.1 | Ryzen 5 5600G | RX 7600 | 8 GB ([issue #45](../../issues/45)) |
   | ASUS H81M-D | not told | RTX 5060 Ti 16 GB | 16 GB ([issue #53](../../issues/53)) |
+  | Acer Predator PO3-600 | Core i7-8700 | GTX 1060 6 GB | 8 GB ([issue #62](../../issues/62)) |
+  | Gigabyte AB350N-Gaming WIFI, with the test version 1.9.7-test.3 | Ryzen 5 1600 AF | GTX 1660 Super | 8 GB ([issue #54](../../issues/54)) |
   | HP 15-ec2021ax, a laptop, with the test version 1.9.7-test.2 | Ryzen 5 4600H | GTX 1650 | 4 GB ([issue #51](../../issues/51)) |
 
   On the two ASUS boards the setting is on, but the BIOS puts nothing above 4 GB all the same.
@@ -753,14 +759,15 @@ and nothing in the BIOS or on the card.
   GA-B250M-D3H. So the program asks the BIOS to keep the cache out, with the same call the BIOS makes
   for a card up there when Above 4G Decoding is on. That sets registers in every core of the processor, which stay so while
   Windows runs, until the next restart. The program checks them all, and if they are not right, it stops before the window
-  and puts everything back. It works on that board, on the HP 805F and on the ASUS D820MT.
+  and puts everything back. It works on that board, on the HP 805F, on the ASUS D820MT and on the Acer PO3-600.
 - **Which boards.** We looked at the tables of 74 real desktop boards, and it fits 65 of them. Laptops can try it from the
   test version [1.9.7-test.3](../../releases/tag/v1.9.7-test.3) on: it fits 184 of 190 we looked at. It works on the first real one, an HP 15-ec2021ax with a
   GTX 1650 and a Ryzen 5 4600H ([issue #51](../../issues/51)). It does not
   fit most boards for Intel's X processors (X99, X299) and AMD's Threadripper. On an AMD board the processor also has
   to pass these addresses on to the card without the setting. The program reads that from the processor. On the first
   such board it works from 1.9.6 on, with a Ryzen 5 1600 and Linux ([issue #40](../../issues/40)). The second one, a Ryzen 5 5600G, runs Windows 11 and Linux
-  with 1.9.7-test.1, which can also use a place that the BIOS left out of its own list ([issue #45](../../issues/45)).
+  with 1.9.7-test.1, which can also use a place that the BIOS left out of its own list ([issue #45](../../issues/45)). The same
+  works on a third one, a Ryzen 5 1600 AF, in Windows 11 ([issue #54](../../issues/54)).
   1.9.6 can also read it from Zen 4 and Zen 5 (AM5), but that has only been tried in simulation. Where something does not fit, the
   program changes nothing and says why: either *its processor passes nothing above 4 GB on to the card*, or
   *this program does not know this board well enough yet*. Then please send the report: it has what we need to teach it.
@@ -814,7 +821,8 @@ and nothing in the BIOS or on the card.
 > it works with Linux ([issue #11](../../issues/11)). *Keep it awake* is for Windows only. A third one, an HP OMEN 17
 > with an RTX 2070, has its 8 GB in Windows 11 too ([discussion #8](../../discussions/8)), and so has a fourth, an MSI
 > GS65 Stealth with an RTX 2060 ([issue #18](../../issues/18)), and a fifth, with a GTX 1650, has its 4 GB in
-> Windows 10 ([issue #26](../../issues/26)).
+> Windows 10 ([issue #26](../../issues/26)). Two more with a GTX 1650 work too, an HP 15-ec2021ax
+> ([issue #51](../../issues/51)) and an MSI GF63 Thin ([issue #63](../../issues/63)).
 
 The big window itself works on several laptops with RTX 20 and GTX 16 cards, among them one with an RTX 2060:
 people [opened it there](https://github.com/terminatorul/NvStrapsReBar/issues/1) with a modified BIOS. But some
@@ -848,7 +856,9 @@ awake, and the card with it. [Three](https://github.com/terminatorul/NvStrapsReB
   **Nobody has tried that on a real laptop yet.** If the setup says after the restart that the card sleeps all the
   same: start NVIDIA's installer, choose *Custom*, tick *HD Audio Driver*, and click **Keep it awake** again.
 - **No *Keep it awake* there at all?** Some laptops hide the card's sound part. Then a blue screen stays possible,
-  and it is better to press **N**.
+  and it is better to press **N**. The owner of an MSI GF63 Thin had a blue screen (*VIDEO_TDR_FAILURE*) 10 seconds
+  after the desktop came up. They changed *Primary Display* from *SG* to *PEG* in the BIOS setup, and it stopped
+  ([issue #63](../../issues/63)). Only do that if your BIOS setup shows this setting by itself, and remember how it was.
 
 </details>
 
@@ -1038,7 +1048,7 @@ about 10%, on two RTX 2080 Super.
 | RTX 2080 Super, the second one | a ninth game | 445.6 fps | 456.7 fps (Full), 445.9 (1.5 GB), 439.6 (On) | perhaps +2.5% with Full, measured once ([issue #22](../../issues/22)) |
 | RTX 2070 Super | one game | 62.0 fps | 69.7 fps (On), 67.8 (Full), 67.6 (1.5 GB) | **+12%** with On, +9% with the other two ([issue #30](../../issues/30)) |
 | RTX 2060 Super | one game | 62.4 fps | 70.5 fps (On), 68.8 (Full), 68.7 (1.5 GB) | **+13%** with On, +10% with the other two; the slowest 1% went from 48.9 to 56.7 fps with On ([issue #21](../../issues/21)) |
-| RTX 2060 Super, the third one | one game, online | 88.2 fps | 87.5 fps (On), 89.0 (1.5 GB), 90.7 and 86.5 (Full) | nothing; the day before it was 71 fps without and 80.8 with On, which did not come back ([issue #55](../../issues/55)) |
+| RTX 2060 Super, the third one | one game, online | 88.2 fps | 87.5 fps (On), 89.0 (1.5 GB), 90.7 and 86.5 (Full) | nothing; the day before it was 71 fps without and 80.8 with On, which did not come back. In later matches the slowest 1% got better with Full, as its owner says ([issue #55](../../issues/55)) |
 | RTX 2060 6 GB, on Linux | one game, two places | 65 to 75 and about 90 fps | 75 to 85 and about 105 fps | about **+15%**, as its owner says ([issue #31](../../issues/31)) |
 | RX 470 4 GB | one game, in its heavy moments | about 90 fps | about 103 fps (2 GB) | about **+14%**, as its owner says, but with short freezes, 2 or 3 in 20 minutes ([issue #38](../../issues/38)) |
 | RX 470 4 GB | another game | not told | mostly 54 to 63 fps (2 GB) | about the same, sometimes a little better or worse ([issue #38](../../issues/38)) |
@@ -1046,6 +1056,9 @@ about 10%, on two RTX 2080 Super.
 | RX 6600, on Linux | one game | below 5 fps | about 20 fps | from unplayable to playable, as its owner says ([issue #28](../../issues/28)) |
 | RTX 2070 in a laptop | one game with path tracing | 26.9 fps | 26.7 fps (On), 27.0 (1.5 GB), 27.2 (Full) | nothing ([issue #33](../../issues/33)) |
 | RTX 2070 in a laptop | the same game without path tracing | 71.4 fps | 73.3 fps (On), 75.0 (1.5 GB), 73.7 (Full) | perhaps +3 to 5%, measured once ([issue #33](../../issues/33)) |
+| RTX 2060 Super, the third one | another game | not measured | 53.7 fps (Off), 52.5 (On), 50.6 (1.5 GB), 53.5 (Full) | no gain from NVIDIA's setting, measured once at a quiet spot ([issue #65](../../issues/65)) |
+| GTX 1650 in a laptop | one game, online | 150.2 fps | 150.1 and 159.5 fps (Off), 148.3 and 156.3 (On) | not sure yet: the same in one round, about +6% in the other. The slowest 1% went from 69 to 77 and 88 fps, but without the big window it was measured only once ([issue #51](../../issues/51)) |
+| GTX 1080 | one game in 4K | 75 fps | 80 fps (1.5 GB) | about **+7%**, as its owner says ([issue #64](../../issues/64)) |
 | GTX 1080 Ti | one game | 70 fps | 80 fps | **+14%** ([issue #27](../../issues/27)) |
 | GTX 1080 Ti | two other games | 183 and 53 fps | 190 and 52.4 fps | +4% and -1%, too close to call ([issue #27](../../issues/27)) |
 | Titan Xp | one game | 104.9 fps | 104.3 fps (On), 104.0 (1.5 GB), 103.8 (Full) | the same on average, but the slowest 1% went from 61 to between 69 and 71 fps, measured once. The game's own benchmark says 106 fps before and 108 after ([issue #43](../../issues/43)) |
@@ -1488,6 +1501,8 @@ This stands on what others found out. No code of theirs is used in the program.
   switched off then ([NvStrapsReBar's issue #69](https://github.com/terminatorul/NvStrapsReBar/issues/69)).
   [Pieloth](https://github.com/Pieloth) found that NVIDIA's newer sound drivers need a long time instead of a 0
   ([their tool for Asus laptops](https://github.com/Pieloth/Asus-G713PV-fix-media-powersettings)).
+- [samonfishler](https://github.com/samonfishler) found a BIOS setting that ended the blue screens on a laptop that hides the
+  card's sound part ([issue #63](../../issues/63)).
 - [gajiujiu](https://github.com/gajiujiu) sent the first report from an AMD card, and read and corrected
   the Chinese texts ([issue #4](../../issues/4)).
 - [drd4-q](https://github.com/drd4-q) read and corrected the Russian page and the Russian texts of the programs ([issue #37](../../issues/37)).
