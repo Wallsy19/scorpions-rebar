@@ -769,6 +769,9 @@ tr: Başka bir program {0} için NVIDIA ayarını değiştirdi. “Durdur” dü
 en: Measuring {0} for {1} seconds, {2}. Leave the game in front...
 tr: {0} ölçülüyor, {1} saniye, {2}. Oyunu önde bırakın...
 
+en: In exclusive fullscreen you only hear the beeps. In borderless you also see the countdown.
+tr: Özel tam ekranda yalnızca bip seslerini duyarsınız. Kenarlıksız pencerede geri sayımı da görürsünüz.
+
 en: Starting in {0}
 tr: Başlamasına {0}
 

@@ -769,6 +769,9 @@ hu: Egy másik program megváltoztatta az NVIDIA beállítását ennél: {0}. Ka
 en: Measuring {0} for {1} seconds, {2}. Leave the game in front...
 hu: {0} mérése {1} másodpercig ({2}). Hagyja elöl a játékot...
 
+en: In exclusive fullscreen you only hear the beeps. In borderless you also see the countdown.
+hu: Kizárólagos teljes képernyőn csak a sípolás hallható. Keret nélküli ablakban a visszaszámlálás is látszik.
+
 en: Starting in {0}
 hu: Kezdés: {0}
 

@@ -769,6 +769,9 @@ ru: Другая программа изменила настройку NVIDIA �
 en: Measuring {0} for {1} seconds, {2}. Leave the game in front...
 ru: Измеряем {0}, секунд: {1}, {2}. Оставьте игру на переднем плане...
 
+en: In exclusive fullscreen you only hear the beeps. In borderless you also see the countdown.
+ru: В эксклюзивном полноэкранном режиме слышны только сигналы. В окне без рамки виден и обратный отсчёт.
+
 en: Starting in {0}
 ru: Начало через {0}
 

@@ -769,6 +769,9 @@ es: Otro programa cambió el ajuste de NVIDIA para {0}. Pulsa «Parar» y empiez
 en: Measuring {0} for {1} seconds, {2}. Leave the game in front...
 es: Midiendo {0} durante {1} segundos, {2}. Deja el juego delante...
 
+en: In exclusive fullscreen you only hear the beeps. In borderless you also see the countdown.
+es: En pantalla completa exclusiva solo oirás los pitidos. En ventana sin bordes también verás la cuenta atrás.
+
 en: Starting in {0}
 es: Empieza en {0}
 

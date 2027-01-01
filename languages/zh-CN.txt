@@ -769,6 +769,9 @@ zh-CN: 另一个程序更改了 {0} 的 NVIDIA 设置。请按“停止”，然
 en: Measuring {0} for {1} seconds, {2}. Leave the game in front...
 zh-CN: 正在测量 {0}，{1} 秒，{2}。请让游戏保持在前台...
 
+en: In exclusive fullscreen you only hear the beeps. In borderless you also see the countdown.
+zh-CN: 在独占全屏模式下只能听到提示音。在无边框窗口模式下还能看到倒计时。
+
 en: Starting in {0}
 zh-CN: {0} 秒后开始
 

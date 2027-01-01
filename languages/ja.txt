@@ -769,6 +769,9 @@ ja: 別のプログラムが{0}のNVIDIAの設定を変更しました。「中�
 en: Measuring {0} for {1} seconds, {2}. Leave the game in front...
 ja: {0}を{1}秒間測定しています、{2}。ゲームを前面にしておいてください...
 
+en: In exclusive fullscreen you only hear the beeps. In borderless you also see the countdown.
+ja: 排他的フルスクリーンではビープ音だけが聞こえます。ボーダーレスではカウントダウンも表示されます。
+
 en: Starting in {0}
 ja: 開始まで {0}
 

@@ -769,6 +769,9 @@ pt-BR: Outro programa mudou o ajuste da NVIDIA para {0}. Aperte “Parar” e co
 en: Measuring {0} for {1} seconds, {2}. Leave the game in front...
 pt-BR: Medindo {0} por {1} segundos, {2}. Deixe o jogo na frente...
 
+en: In exclusive fullscreen you only hear the beeps. In borderless you also see the countdown.
+pt-BR: Em tela cheia exclusiva você só ouve os apitos. Em janela sem bordas você também vê a contagem regressiva.
+
 en: Starting in {0}
 pt-BR: Começa em {0}
 
