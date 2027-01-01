@@ -858,7 +858,9 @@ awake, and the card with it. [Three](https://github.com/terminatorul/NvStrapsReB
 <details>
 <summary><b>Start with it every time, on a laptop too</b></summary>
 
-> **This is new in 1.9.3,** and nobody has tried it on a real laptop yet.
+> **It works on the first real laptop,** an HP 15-ec2021ax with a GTX 1650, from a small partition and without a stick
+> ([issue #51](../../issues/51)). Its screen is broken and an external monitor is connected all the time, so we do not
+> know yet how it goes on a laptop without one.
 
 It works [as on a desktop PC](#start-with-it-every-time): no menu, straight to Windows with the big window, and **N**
 held for Windows as always. But then nobody is there to read a warning, so the setup only offers it when all of this
