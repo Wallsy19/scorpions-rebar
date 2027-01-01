@@ -43,7 +43,7 @@ real card yet. A small program on the stick opens the window, then starts Window
 > [!TIP]
 > **New: no Above 4G Decoding in your BIOS? You don't need it anymore.** Since [version 1.9.3](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.3), the program
 > makes the room for the big window itself, still with nothing flashed. An RTX 3060 got its full 16 GB like that, on an old
-> Gigabyte Z97M-DS3H that doesn't have the setting at all ([issue #12](../../issues/12)). It is for desktop PCs, with Windows and from [1.9.5](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.5) on with Linux too. It fits
+> Gigabyte Z97M-DS3H that doesn't have the setting at all ([issue #12](../../issues/12)). It works with Windows, and from [1.9.5](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.5) on with Linux too, so far on desktop PCs only. It fits
 > most boards we checked, but not all: [read this first](#boards-without-above-4g-decoding).
 >
 > **Also new: the first four cards of the GTX 10 generation work.** A GTX 1080 Ti and a Titan Xp run Windows 11 with the full 16 GB
@@ -423,7 +423,7 @@ For a newer version, copy the new files over the old ones.
   their entries. Then it looks for the start files itself: those of shim, GRUB and systemd-boot, and from
   [1.9.5](../../releases/tag/v1.9.5) on also those of Limine (CachyOS, Omarchy), SteamOS, rEFInd and ZFSBootMenu.
 - **Without Above 4G Decoding,** Linux gets the big window from 1.9.5 on, with AMD and NVIDIA
-  cards on desktop PCs: [see here](#boards-without-above-4g-decoding).
+  cards: [see here](#boards-without-above-4g-decoding).
 - **Windows beside Linux:** pick Windows in this program's menu, not in the one of GRUB or Limine. Otherwise Windows
   starts without our fix for sleep.
 - **No sleep** in Linux with the big window: our fix for that is for Windows only.
@@ -751,10 +751,12 @@ and nothing in the BIOS or on the card.
   for a card up there when Above 4G Decoding is on. That sets registers in every core of the processor, which stay so while
   Windows runs, until the next restart. The program checks them all, and if they are not right, it stops before the window
   and puts everything back. It works on that board, on the HP 805F and on the ASUS D820MT.
-- **Which boards.** Desktop PCs only. We looked at the tables of 74 real boards, and it fits 65 of them. It does not
+- **Which boards.** We looked at the tables of 74 real desktop boards, and it fits 65 of them. Laptops can try it from the
+  test version [1.9.7-test.2](../../releases/tag/v1.9.7-test.2) on: it fits 184 of 190 we looked at, but nobody has tried it on a real one yet. It does not
   fit most boards for Intel's X processors (X99, X299) and AMD's Threadripper. On an AMD board the processor also has
   to pass these addresses on to the card without the setting. The program reads that from the processor. On the first
-  such board it works from 1.9.6 on, with a Ryzen 5 1600 and Linux ([issue #40](../../issues/40)); nobody has tried Windows on one yet.
+  such board it works from 1.9.6 on, with a Ryzen 5 1600 and Linux ([issue #40](../../issues/40)). The second one, a Ryzen 5 5600G, runs Windows 11 and Linux
+  with 1.9.7-test.1, which can also use a place that the BIOS left out of its own list ([issue #45](../../issues/45)).
   1.9.6 can also read it from Zen 4 and Zen 5 (AM5), but that has only been tried in simulation. Where something does not fit, the
   program changes nothing and says why: either *its processor passes nothing above 4 GB on to the card*, or
   *this program does not know this board well enough yet*. Then please send the report: it has what we need to teach it.
@@ -873,8 +875,10 @@ setup whether the card still stays awake.
 </details>
 
 **No Above 4G Decoding in the BIOS setup?** Many laptops do not have it. Press **R** then: the report says
-whether the big window is possible. If it says *nothing lies above 4 GB*, this program cannot help: the
-[way for boards without the setting](#boards-without-above-4g-decoding) leaves laptops alone. Please do
+whether the big window is possible. 1.9.6 always says no to a laptop where *nothing lies above 4 GB*. From the test version
+[1.9.7-test.2](../../releases/tag/v1.9.7-test.2) on, it uses the
+[way for boards without the setting](#boards-without-above-4g-decoding) there too. By the tables of 190 real laptops it fits nearly
+all of them, but **nobody has tried it on a real one yet**. Please do
 not use tools that change hidden BIOS settings: one owner's laptop [no longer works](https://github.com/terminatorul/NvStrapsReBar/issues/79) after a wrong one.
 
 **Laptops with an AMD card** have not been tried at all. Windows switches those cards off too, *Keep it awake*
@@ -1084,7 +1088,8 @@ only from an administrator. What follows is for NVIDIA cards; [AMD's are below](
 - **Find the best** measures a game with Off, On, 1.5 GB and Full, one game start each. Then it leaves
   the game at the best one. Pick the game, click the button and do what it says: start the game, stand
   still at a busy spot, press **Ctrl+Alt+B**. It beeps, measures the frame rate for a minute, and beeps
-  twice. Then start the game again for the next one, at the same spot. Turn VSync and any frame limit
+  twice. From the test version 1.9.7-test.2 on it first counts down from 5 in a corner over the game; in exclusive
+  full screen you only hear the beeps. Then start the game again for the next one, at the same spot. Turn VSync and any frame limit
   off first: they hide the difference. A setting wins if it is at least 3% faster, or as fast and
   clearly smoother: its slowest 1% of frames (the "1% lows") at least 10% higher. Otherwise the game
   goes back to what it had.
@@ -1154,7 +1159,7 @@ Windows' Explorer, and neither does the report on it.
 
 | What you see | What to do |
 |---|---|
-| *turn on Above 4G Decoding* | Turn it on in the BIOS setup; on some boards CSM has to be off too. If your BIOS has no such setting, or it is on already, the program [does it another way](#boards-without-above-4g-decoding) on desktop PCs, for Windows from 1.9.3 on and for Linux from 1.9.5 on. If it says *this program does not know this board well enough yet*, please [send us the report](../../issues/new/choose): it has what we need to teach it. If it says *its processor passes nothing above 4 GB on to the card*, it can't help there |
+| *turn on Above 4G Decoding* | Turn it on in the BIOS setup; on some boards CSM has to be off too. If your BIOS has no such setting, or it is on already, the program [does it another way](#boards-without-above-4g-decoding), for Windows from 1.9.3 on and for Linux from 1.9.5 on, and on laptops from 1.9.7-test.2 on. If it says *this program does not know this board well enough yet*, please [send us the report](../../issues/new/choose): it has what we need to teach it. If it says *its processor passes nothing above 4 GB on to the card*, it can't help there |
 | *no free place above 4 GB*, on a PC with an AMD processor | Is Above 4G Decoding on? Then it can be a mistake in 1.9.0 and older, which look for a place too high up on some Ryzen PCs ([issue #7](../../issues/7)). Version 1.9.1 has the fix. No such setting, or still the same? Please send the report |
 | *No Windows or Linux that starts through UEFI* | Windows installed the old way: see [Windows installed the old way](#windows-installed-the-old-way). Linux installed the old way cannot be used here |
 | *the card's window is not where the slot's window is* | Seen on a laptop whose BIOS opens room above 4 GB, but leaves the card below ([issue #29](../../issues/29)). From 1.9.3 on, the program can handle that, and it works on that laptop now |
@@ -1242,7 +1247,7 @@ The table for sleep also ran in the interpreter of [ACPICA](https://github.com/o
 tables and those of a real Intel board (Gigabyte Z390 UD), and a made-up card that wakes up late, never answers, or
 forgets its size again. Which boards it fits comes from the tables that
 [linux-hardware.org's users](https://github.com/linuxhw/ACPI) shared. The table for boards without Above 4G Decoding
-ran there too, with the tables of 65 of those boards, and Windows' question for the addresses got the right answer
+ran there too, with the tables of 65 of those boards and of 184 laptops, and Windows' question for the addresses got the right answer
 on each. The calls that have the BIOS keep the cache out of a place also ran in [QEMU](https://www.qemu.org/), a virtual
 PC, with real UEFI firmware (EDK II) and one core. With more cores QEMU's lose those registers when they are woken, so there
 it only showed that the program notices and changes nothing.
@@ -1467,6 +1472,10 @@ This stands on what others found out. No code of theirs is used in the program.
   The fix in 1.9.3 is our own, but the idea is theirs, and they were the first to try it on a real PC ([issue #32](../../issues/32)).
 - [AnarchyzR](https://github.com/AnarchyzR) went through all 370 French texts of the Setup and the Games program and the
   French page, as a native speaker, and rewrote most of them ([#36](https://github.com/Wallsy19/scorpions-rebar/pull/36)).
+  They also wrote the countdown that the Games program shows over a game
+  ([#39](https://github.com/Wallsy19/scorpions-rebar/pull/39), [#52](https://github.com/Wallsy19/scorpions-rebar/pull/52)).
+- [iCassius](https://github.com/iCassius) found out why Linux took a small window of the card away on a board with several root
+  bridges, and where the program has to put it ([issue #50](../../issues/50)).
 - [mvildosolae](https://github.com/mvildosolae) found that a laptop's blue screens stop when the card's
   sound part never sleeps, and [RoastedHobnai1](https://github.com/RoastedHobnai1) saw why: the card is not
   switched off then ([NvStrapsReBar's issue #69](https://github.com/terminatorul/NvStrapsReBar/issues/69)).

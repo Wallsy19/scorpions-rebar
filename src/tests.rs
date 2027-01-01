@@ -198,6 +198,8 @@ pub mod model {
         pub card_mb: u64,
         pub fabric: HashMap<u32, u32>,
         pub roots: Vec<Range>,
+        /// Root bridges beside the first.
+        pub more_bridges: usize,
         pub memory_end: u64,
         pub kept: Vec<Range>,
         /// More entries of the firmware's list of memory: what it is, where, how many pages. Whether the
@@ -1126,7 +1128,7 @@ pub mod model {
             if g == PCI_IO {
                 (0..m.f.len()).map(|i| FUN + i).collect()
             } else if g == ROOT_BRIDGE_IO {
-                vec![ROOT]
+                vec![ROOT; 1 + m.more_bridges]
             } else if g == SIMPLE_FS {
                 (0..m.parts.len()).map(|i| PART + i).collect()
             } else if g == GRAPHICS_OUTPUT {
@@ -2314,6 +2316,7 @@ fn pc(board: Board, card: (u32, &str, u64, bool)) -> M {
         card_mb: mb,
         fabric,
         roots: roots.into_iter().map(|(base, limit)| crate::pc::Range { base, limit }).collect(),
+        more_bridges: 0,
         memory_end: end,
         pages_end: 1 << 47,
         screen_at: match board {
@@ -3715,6 +3718,24 @@ fn the_laptop_of_issue_6_gets_its_window() {
     assert!(r.contains("memory access of 01:00.0: off, command 0x0000, power state D0"), "{r}");
 }
 
+/// Issue 50, an X299 board: the big window ended where the card's root bridge does, and the small ones behind it
+/// were in the next one's part. Linux took them away, and NVIDIA's driver did not start.
+#[test]
+fn with_several_root_bridges_all_of_it_stays_below_the_cards_own_end() {
+    for (n, m) in [pc(Board::Intel, CARDS[0]), pc(Board::Intel, CARDS[13]), native_pc(Board::Intel, NATIVE[0]), amd_pc(Board::Intel, AMD[0])].into_iter().enumerate() {
+        let end = m.f[m.slot].window().limit;
+        for more in [0, 1, 3] {
+            let mut m = m.clone();
+            m.more_bridges = more;
+            let (_, after, _) = boot(m);
+            clean(&after);
+            assert!(after.big_when_started, "{n}, {more}:\n{}", report(&after));
+            let new = after.f[after.slot].window();
+            assert_eq!(new.limit <= end, more > 0, "{n}, {more}: {:#x}-{:#x}, before up to {end:#x}", new.base, new.limit);
+        }
+    }
+}
+
 /// The laptop of issue 29: the BIOS opened the slot's 64-bit window for the card's USB controller alone, and
 /// left the big window below 4 GB, in the slot's other window.
 fn issue_29(card: M) -> M {
@@ -3800,22 +3821,22 @@ fn a_laptop_gets_a_warning_and_a_desktop_does_not() {
     }
 }
 
+/// Real laptops are laid out as the desktop boards are there, and their own tables too (190 of them were looked at).
 #[test]
-fn a_laptop_without_above_4g_decoding_is_told_that_many_lack_it() {
-    for (profile, told) in [(1, false), (2, true)] {
-        let mut m = pc(Board::RyzenLow, mine());
-        (m.profile, m.cpu, m.bits) = (profile, Cpu::Intel, 39);
-        m.keys.push_back((3, '\r'));
-        m.roots.clear();
-        m.f.retain(|f| f.at.0 != 8 && f.at != (0, 8, 1));
-        let (_, after, _) = boot(m);
-        let text = shown(&after);
-        assert!(text.contains("nothing lies above 4 GB") && after.writes == 0, "{}", after.text);
-        assert_eq!(text.contains("not there as on many laptops"), told, "{}", after.text);
-        assert_eq!(text.contains("is for desktop PCs only so far"), told, "{}", after.text);
-        assert_eq!(text.contains("this program does not know this board well enough yet. Please send the report"), !told, "{}", after.text);
+fn a_laptop_without_above_4g_decoding_gets_its_window_and_a_word_more() {
+    for intel in [true, false] {
+        for profile in [1, 2, 8] {
+            let (before, after, _) = boot(M { profile, ..no_4g(intel) });
+            clean(&after);
+            let name = format!("intel {intel}, profile {profile}: {}", after.text);
+            assert!(after.big_when_started && after.started == Some(1), "{name}");
+            assert_eq!((after.f[after.gpu].bar(0x14), after.bar1_size() >> 30), (0xa_0000_0000, 8), "{name}");
+            steps_stay_inside(&before, &after);
+            assert_eq!(shown(&after).contains("Nobody has tried this on a laptop yet"), profile != 1, "{name}");
+        }
     }
 }
+
 
 #[test]
 fn the_ryzen_of_issue_7_gets_its_window() {
@@ -5672,7 +5693,7 @@ fn without_above_4g_decoding_an_nvidia_card_starts_linux_with_the_window() {
             let (_, after, _) = start_the_other(m, '\r');
             let text = shown(&after);
             assert!(after.started.is_some() && after.big_when_started, "{alone}: {text}");
-            assert!(text.contains("It works with Windows and Linux on a few PCs so far, only one of them with an AMD processor."), "{text}");
+            assert!(text.contains("It works with Windows and Linux on a few PCs so far, only two of them with an AMD processor."), "{text}");
         }
     }
     // Windows beside it still gets the window.
@@ -5812,7 +5833,7 @@ fn without_above_4g_decoding_an_amd_card_starts_linux_with_the_window() {
         assert!(after.big_when_started, "{file}: {}", after.text);
         assert_eq!(after.started_file.as_deref(), Some(file), "{}", after.text);
         let text = shown(&after);
-        assert!(text.contains("It works with Windows and Linux on a few PCs so far, only one of them with an AMD processor."), "{text}");
+        assert!(text.contains("It works with Windows and Linux on a few PCs so far, only two of them with an AMD processor."), "{text}");
         assert!(text.contains("with the window"), "{text}");
     };
     for card in AMD {
@@ -5986,7 +6007,7 @@ fn a_board_that_caches_everything_there_gets_its_window_with_the_cache_kept_out(
         ] {
             assert!(report(&after).contains(&t), "{name}, {t}: {}", report(&after));
         }
-        assert!(shown(&after).contains("It works with Windows and Linux on a few PCs so far, only one of them with an AMD processor."), "{name}: {}", after.text);
+        assert!(shown(&after).contains("It works with Windows and Linux on a few PCs so far, only two of them with an AMD processor."), "{name}: {}", after.text);
         steps_stay_inside(&before, &after);
     }
 }

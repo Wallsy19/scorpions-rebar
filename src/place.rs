@@ -25,6 +25,10 @@ pub struct Map {
     /// Where to look, the best part first, and how many parts there are.
     parts: [Range; 2],
     nparts: usize,
+    /// The end of the card's own window, on a PC with several root bridges. Each of them has its own part of
+    /// the addresses, and the firmware does not say where it ends: what is past this may go to the next one
+    /// (issue #50: an X299 board's, where Linux took the small window behind the big one away).
+    own_end: Option<u64>,
     /// The BIOS has nothing above 4 GB, so the system does not know that cards can be there (root.rs).
     pub untold: bool,
 }
@@ -49,7 +53,7 @@ const ALL: Range = Range { base: 0, limit: u64::MAX };
 /// `bs` is the firmware's, `pc` and `card` what it showed.
 pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken: &[Range]) -> Result<Map, &'static str> {
     let _ = writeln!(out, "\n== Addresses above 4 GB ==");
-    let mut m = Map { used: Ranges::NONE, known: Ranges::NONE, floor: pc.memory_end.max(FOUR_GB), ceiling: 0, amd: [None; 2], parts: [ALL; 2], nparts: 1, untold: false };
+    let mut m = Map { used: Ranges::NONE, known: Ranges::NONE, floor: pc.memory_end.max(FOUR_GB), ceiling: 0, amd: [None; 2], parts: [ALL; 2], nparts: 1, own_end: None, untold: false };
     let bits = physical_bits().clamp(36, 47);
     m.ceiling = (1 << bits) - 1;
     for r in pc.kept.list().iter().chain(taken) {
@@ -84,6 +88,7 @@ pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken:
     }
     if card.window.base >= FOUR_GB {
         m.known.push(card.window);
+        m.own_end = (pc.bridges > 1).then_some(card.window.limit);
     }
     let mut routed = false;
     if amd_processor() {
@@ -118,9 +123,6 @@ pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken:
         return Err("the PC has more devices above 4 GB than this program can keep in mind");
     }
     if m.known.list().is_empty() {
-        if pc.mobile {
-            return Err("nothing lies above 4 GB on this PC: turn on Above 4G Decoding in the BIOS setup. If it is on already, or not there as on many laptops: the other way this program has is for desktop PCs only so far");
-        }
         // Intel's processors pass on to the slots what is above the memory; AMD's have a list for that.
         let inside = |r: Range| Range { base: r.base.max(m.floor), limit: r.limit.min(m.ceiling) };
         m.parts[0] = match m.amd[0] {
@@ -285,13 +287,17 @@ pub fn choose(out: &mut Out, m: &Map, card: &Card, give: u32, part: Range, cache
         // Beside what is in use already, the card's own place first: the addresses there are passed
         // on, and the firmware told Windows about them.
         let own = (card.window.base >= FOUR_GB).then_some(card.window);
-        'all: for r in own.iter().chain(m.known.list()) {
-            let start = r.base & !(size - 1);
-            for step in 0..=8u64 {
-                for at in [start.checked_add(step * size), start.checked_sub(step * size)].into_iter().flatten() {
-                    if good(at, part) {
-                        found = Some(at);
-                        break 'all;
+        // With several root bridges: first where all of it ends before the card's own window does.
+        let before = m.own_end.map(|limit| Range { base: part.base, limit: part.limit.min(limit) });
+        'all: for within in before.into_iter().chain([part]) {
+            for r in own.iter().chain(m.known.list()) {
+                let start = r.base & !(size - 1);
+                for step in 0..=8u64 {
+                    for at in [start.checked_add(step * size), start.checked_sub(step * size)].into_iter().flatten() {
+                        if good(at, within) {
+                            found = Some(at);
+                            break 'all;
+                        }
                     }
                 }
             }

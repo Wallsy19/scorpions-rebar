@@ -154,8 +154,8 @@ fn term(b: &[u8]) -> Option<usize> {
     let sized = |head: usize| Some(head + length(b.get(head..)?)?.0);
     let after = |n: usize, f: fn(&[u8]) -> Option<usize>| Some(n + f(b.get(n..)?)?);
     match (*b.first()?, b.get(1)) {
-        // Room that some boards leave.
-        (0 | 0xa3, _) => Some(1),
+        // Room that some boards leave; a lone number, as in Lenovo's ThinkPads.
+        (0 | 1 | 0xa3, _) => Some(1),
         // Name; Alias; External.
         (0x08, _) => after(after(1, name)?, value),
         (0x06, _) => after(after(1, name)?, name),
@@ -168,9 +168,13 @@ fn term(b: &[u8]) -> Option<usize> {
         (0x5b, Some(0x80)) => after(after(after(2, name)? + 1, value)?, value),
         // Field, Device, Processor, PowerResource, ThermalZone, IndexField, BankField.
         (0x5b, Some(0x81..=0x87)) => sized(2),
-        // Store, a value into something.
-        (STORE, _) => after(after(1, value)?, name),
-        // CreateDWordField and the like.
+        // Store, a value into something, or into the debugger.
+        (STORE, _) => {
+            let to = after(1, value)?;
+            if b.get(to..to + 2) == Some(&[0x5b, 0x31]) { Some(to + 2) } else { after(to, name) }
+        }
+        // CreateField, as in laptops of ASUS; CreateDWordField and the like.
+        (0x5b, Some(0x13)) => after(after(after(after(2, value)?, value)?, value)?, name),
         (0x8a..=0x8d | 0x8f, _) => after(after(after(1, value)?, value)?, name),
         _ => None,
     }

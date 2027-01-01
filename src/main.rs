@@ -47,7 +47,10 @@ use report::{Both, GREEN, LIGHT_RED, NONE, Out, PLAIN, RED, RESULT, Screen, Size
 use uefi::*;
 
 /// What the owner of a PC with nothing above 4 GB reads before the first big window.
-const UNTOLD: &str = "This is new. It works with Windows and Linux on a few PCs so far, only one of them with an AMD processor. If the BIOS setup has a setting named Above 4G Decoding and it is off, turn that on instead: it is the better way. Is it on already, or not there? Then go on here: this program changes a small piece of the board's own tables in memory, which a restart forgets. If the PC crashes, restarts by itself or stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. Save your work often, and do not let the PC sleep. Nobody knows yet whether programs against cheating in online games mind it.";
+const UNTOLD: &str = "This is new. It works with Windows and Linux on a few PCs so far, only two of them with an AMD processor. If the BIOS setup has a setting named Above 4G Decoding and it is off, turn that on instead: it is the better way. Is it on already, or not there? Then go on here: this program changes a small piece of the board's own tables in memory, which a restart forgets. If the PC crashes, restarts by itself or stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. Save your work often, and do not let the PC sleep. Nobody knows yet whether programs against cheating in online games mind it.";
+
+/// What the owner of a laptop reads there too.
+const UNTOLD_LAPTOP: &str = "Nobody has tried this on a laptop yet. If it works, or if it does not, please send the report.";
 
 /// What the owner of a GTX 10 or a Titan V reads before the first big window.
 const UNTRIED: &str = "This is new: as far as we know, only four kinds of these cards have run Windows with the big window so far: GTX 1060 6 GB, GTX 1070, GTX 1080 Ti and Titan Xp. If Windows crashes or the screen stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. With the big window, save your work often and do not let the PC sleep.";
@@ -327,7 +330,8 @@ unsafe fn run(image: Handle, st: &SystemTable) -> Status {
         let untried = plan.cards().iter().any(|o| o.card.kind.untried());
         if start == Start::Chosen && (untried || plan.room.is_some()) {
             screen.paint(YELLOW);
-            for (text, _) in [(UNTRIED, untried), (UNTOLD, plan.room.is_some())].iter().filter(|t| t.1) {
+            let untold = plan.room.is_some();
+            for (text, _) in [(UNTRIED, untried), (UNTOLD, untold), (UNTOLD_LAPTOP, untold && laptop)].iter().filter(|t| t.1) {
                 let _ = writeln!(screen, "\n{text}");
             }
             screen.paint(PLAIN);

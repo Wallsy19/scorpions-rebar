@@ -287,6 +287,8 @@ pub struct Pc {
     pub n: usize,
     /// Memory windows of the root bridges above 4 GB.
     pub roots: Ranges<16>,
+    /// How many root bridges there are: one on a usual PC, several on a board for workstations.
+    pub bridges: usize,
     /// Memory above 4 GB that the firmware keeps for itself.
     pub kept: Ranges<32>,
     /// The end of the PC's memory, as the firmware's memory map has it.
@@ -298,7 +300,7 @@ pub struct Pc {
 }
 
 impl Pc {
-    pub const NEW: Pc = Pc { devs: [Dev::NONE; 256], n: 0, roots: Ranges::NONE, kept: Ranges::NONE, memory_end: 0, config: None, mobile: false };
+    pub const NEW: Pc = Pc { devs: [Dev::NONE; 256], n: 0, roots: Ranges::NONE, bridges: 0, kept: Ranges::NONE, memory_end: 0, config: None, mobile: false };
 
     pub fn functions(&self) -> &[Dev] {
         &self.devs[..self.n]
@@ -557,6 +559,7 @@ pub unsafe fn look(st: &SystemTable, out: &mut Out, pc: &mut Pc) {
                 }
                 let rb = p.cast::<RootBridgeIo>();
                 let _ = writeln!(out, "root bridge {i}, segment {}:", (*rb).segment_number);
+                pc.bridges += 1;
                 let mut res: *mut c_void = null_mut();
                 if ((*rb).configuration)(rb, &mut res) != 0 || res.is_null() {
                     let _ = writeln!(out, "  (no windows reported)");
