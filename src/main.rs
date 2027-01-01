@@ -47,13 +47,13 @@ use report::{Both, GREEN, LIGHT_RED, NONE, Out, PLAIN, RED, RESULT, Screen, Size
 use uefi::*;
 
 /// What the owner of a PC with nothing above 4 GB reads before the first big window.
-const UNTOLD: &str = "This is new. It works with Windows and Linux on a few PCs so far, only two of them with an AMD processor. If the BIOS setup has a setting named Above 4G Decoding and it is off, turn that on instead: it is the better way. Is it on already, or not there? Then go on here: this program changes a small piece of the board's own tables in memory, which a restart forgets. If the PC crashes, restarts by itself or stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. Save your work often, and do not let the PC sleep. Nobody knows yet whether programs against cheating in online games mind it.";
+const UNTOLD: &str = "This is new. It works with Windows and Linux on about 15 PCs so far, four of them with an AMD processor. If the BIOS setup has a setting named Above 4G Decoding and it is off, turn that on instead: it is the better way. Is it on already, or not there? Then go on here: this program changes a small piece of the board's own tables in memory, which a restart forgets. If the PC crashes, restarts by itself or stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. Save your work often, and do not let the PC sleep. Nobody knows yet whether programs against cheating in online games mind it.";
 
 /// What the owner of a laptop reads there too.
-const UNTOLD_LAPTOP: &str = "Nobody has tried this on a laptop yet. If it works, or if it does not, please send the report.";
+const UNTOLD_LAPTOP: &str = "Only one laptop has tried this so far, and it works there. If it works on yours, or if it does not, please send the report.";
 
 /// What the owner of a GTX 10 or a Titan V reads before the first big window.
-const UNTRIED: &str = "This is new: as far as we know, only four kinds of these cards have run Windows with the big window so far: GTX 1060 6 GB, GTX 1070, GTX 1080 Ti and Titan Xp. If Windows crashes or the screen stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. With the big window, save your work often and do not let the PC sleep.";
+const UNTRIED: &str = "This is new: as far as we know, only five kinds of these cards have run Windows with the big window so far: GTX 1060 6 GB, GTX 1070, GTX 1080, GTX 1080 Ti and Titan Xp. If Windows crashes or the screen stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. With the big window, save your work often and do not let the PC sleep.";
 
 /// What the owner of an RTX 30 without Resizable BAR in its own firmware reads there.
 const UNTRIED_30: &str = "This is new: this card's own firmware offers no big window, so the program asks for it another way. That works in Linux on two RTX 3080 with 20 GB, and nobody has tried it in Windows yet. If Windows crashes or the screen stays dark for 5 minutes, hold the power button, take the stick out and start again: then all is as before. With the big window, save your work often and do not let the PC sleep.";
@@ -65,6 +65,28 @@ const WINDOWS_ONLY: &str = "nothing lies above 4 GB on this PC, and there it wor
 const MAC: &str = "OpenCore starts macOS, which works for sure with the small window only";
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Is this a test version, such as 1.9.8-test.1? What nobody has tried on a real PC yet runs in those only.
+#[cfg(not(test))]
+fn trial() -> bool {
+    const TRIAL: bool = is_trial(VERSION);
+    TRIAL
+}
+#[cfg(test)]
+fn trial() -> bool {
+    tests::TRIAL.get()
+}
+
+const fn is_trial(version: &str) -> bool {
+    let (v, mut i) = (version.as_bytes(), 0);
+    while i < v.len() {
+        if v[i] == b'-' {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
 
 /// What shim asks of every program it starts with Secure Boot on (SBAT, its "Secure Boot Advanced
 /// Targeting"): the format's line, then this program's own, with its generation. A generation is

@@ -43,7 +43,7 @@ real card yet. A small program on the stick opens the window, then starts Window
 > [!TIP]
 > **New: no Above 4G Decoding in your BIOS? You don't need it anymore.** Since [version 1.9.3](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.3), the program
 > makes the room for the big window itself, still with nothing flashed. An RTX 3060 got its full 16 GB like that, on an old
-> Gigabyte Z97M-DS3H that doesn't have the setting at all ([issue #12](../../issues/12)). It works with Windows, and from [1.9.5](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.5) on with Linux too. Laptops need the [test version](../../releases/tag/v1.9.7-test.3). It fits
+> Gigabyte Z97M-DS3H that doesn't have the setting at all ([issue #12](../../issues/12)). It works with Windows, and from [1.9.5](https://github.com/Wallsy19/scorpions-rebar/releases/tag/v1.9.5) on with Linux too. Laptops need [1.9.7](../../releases/tag/v1.9.7) or newer. It fits
 > most boards we checked, but not all: [read this first](#boards-without-above-4g-decoding).
 >
 > **Also new: the first five cards of the GTX 10 generation work.** A GTX 1080 Ti and a Titan Xp run Windows 11 with the full 16 GB
@@ -195,21 +195,21 @@ not confirmed yet, and neither are [Intel's Arc cards](#intel-arc-cards).
 | RTX 2060 6 GB with the TU106 chip (`10de:1f08`) | 8 GB | ✅ Works on Linux (Void, NVIDIA driver 595.112.07) on an AMD board (MSI PRO B550-P GEN3, Ryzen 7 5700X): 8 GB, seen in `lspci`, [reported in issue #31](../../issues/31). Not reported from Windows yet |
 | RTX 2080 (TU104) | 8 GB | 🟢 Expected to work: the same chip works on the cards above, and people got 8 GB on this card [with a flashed BIOS](https://github.com/terminatorul/NvStrapsReBar/issues/1). Not reported with this program yet, so please [tell us](../../issues/new/choose) |
 | RTX 2060 Super (TU106, `10de:1f06`) | 8 GB | ✅ Works in Windows 11 on a Gigabyte GA-B250M-D3H (Core i5-9500) with Secure Boot on: 8192 MB, seen in `nvidia-smi`, [reported in issue #21](../../issues/21). That board's BIOS hides its setting for Above 4G Decoding, and 1.9.3 works there with it off. CachyOS has the 8 GB there too, with it on or off, from [1.9.5](../../releases/tag/v1.9.5) on. Don't turn on hidden settings with a tool: a wrong one can leave a PC that [no longer starts](https://github.com/terminatorul/NvStrapsReBar/issues/79). On another one, in a Ryzen 5 2600 PC, version 1.9.0 found no free place ([issue #7](../../issues/7)). 1.9.1 has the fix, but has not been tried there yet. A third one works in Windows 11 on an ASUS PRIME A520M-K (Ryzen 5 5600G), [reported in issue #55](../../issues/55) |
-| RTX 2080 Ti (TU102, `10de:1e04`) | 16 GB | ✅ Works in Windows 11 on an Intel board (MSI MAG Z390 TOMAHAWK, Core i9-9900KF) with Secure Boot on: 16384 MB, seen in `nvidia-smi`, [reported in issue #5](../../issues/5). A second one (MSI Sea Hawk) works on an ASUS TUF Gaming Z790, with about 10 FPS more in one game, as its owner says in the same issue. One that was rebuilt with 22 GB has a window of 32 GB in Ubuntu 26.04 on an MSI X299 SLI PLUS with Secure Boot on. Linux needed `pci=realloc` there with 1.9.6, and no longer does with [1.9.7-test.3](../../releases/tag/v1.9.7-test.3), [reported in issue #50](../../issues/50) |
+| RTX 2080 Ti (TU102, `10de:1e04`) | 16 GB | ✅ Works in Windows 11 on an Intel board (MSI MAG Z390 TOMAHAWK, Core i9-9900KF) with Secure Boot on: 16384 MB, seen in `nvidia-smi`, [reported in issue #5](../../issues/5). A second one (MSI Sea Hawk) works on an ASUS TUF Gaming Z790, with about 10 FPS more in one game, as its owner says in the same issue. One that was rebuilt with 22 GB has a window of 32 GB in Ubuntu 26.04 on an MSI X299 SLI PLUS with Secure Boot on. Linux needed `pci=realloc` there with 1.9.6, and no longer does with [1.9.7](../../releases/tag/v1.9.7), [reported in issue #50](../../issues/50) |
 | Titan RTX (TU102) | 32 GB | 🟡 Same chip as the RTX 2080 Ti above, not tried yet |
 | GTX 1650 Super (TU116) | 4 GB | 🟡 The same register works on Linux, [reported in NvStrapsReBar #34](https://github.com/terminatorul/NvStrapsReBar/issues/34#issuecomment-7652711760); not tried with this program |
 | GTX 1660 Ti in a laptop (TU116, `10de:2191`) | 8 GB | ✅ Works on Linux (Nobara 44), on a Lenovo Legion 5 15ARH05H with Secure Boot off: Resizable BAR shows as on, as its owner says, [reported in issue #11](../../issues/11). Not tried in Windows yet, where a laptop [needs more care](#laptops) |
-| GTX 1660 Super (TU116, `10de:21c4`) | 8 GB | ✅ Works in Windows 11 with Secure Boot off: 8192 MB, seen in `nvidia-smi`. It is a desktop card on an adapter in the M.2 slot of a laptop, an MSI GP65 Leopard 10SFK (Core i7-10750H), [reported in issue #15](../../issues/15). Another one works in a desktop PC with Windows 11 and Secure Boot off (Gigabyte B460M DS3H V2, Core i5-10400F): 8 GB, [reported in issue #32](../../issues/32). A third one works on an AMD board (ASRock B450M Pro4 R2.0, Ryzen 5 3600) with 1.9.2: 8192 MB, as its owner says, [reported in discussion #35](../../discussions/35). A fourth one gets its 8 GB too (ASRock B550M Pro4, Ryzen 7 5700X), but the processor stays at 3400 MHz there after a start with the stick, and we don't know why yet, [reported in issue #48](../../issues/48). A fifth one works on a Gigabyte AB350N-Gaming WIFI (Ryzen 5 1600 AF), whose BIOS put nothing above 4 GB, with the test version [1.9.7-test.3](../../releases/tag/v1.9.7-test.3): 8192 MB, seen in GPU-Z, [reported in issue #54](../../issues/54). A sixth one works on an X79 board (PlexHD X79T, Xeon E5-1620) in Windows 10, with the same test version: 8192 MB, seen in `nvidia-smi`, [reported in issue #61](../../issues/61) |
+| GTX 1660 Super (TU116, `10de:21c4`) | 8 GB | ✅ Works in Windows 11 with Secure Boot off: 8192 MB, seen in `nvidia-smi`. It is a desktop card on an adapter in the M.2 slot of a laptop, an MSI GP65 Leopard 10SFK (Core i7-10750H), [reported in issue #15](../../issues/15). Another one works in a desktop PC with Windows 11 and Secure Boot off (Gigabyte B460M DS3H V2, Core i5-10400F): 8 GB, [reported in issue #32](../../issues/32). A third one works on an AMD board (ASRock B450M Pro4 R2.0, Ryzen 5 3600) with 1.9.2: 8192 MB, as its owner says, [reported in discussion #35](../../discussions/35). A fourth one gets its 8 GB too (ASRock B550M Pro4, Ryzen 7 5700X), but the processor stays at 3400 MHz there after a start with the stick, and we don't know why yet, [reported in issue #48](../../issues/48). A fifth one works on a Gigabyte AB350N-Gaming WIFI (Ryzen 5 1600 AF), whose BIOS put nothing above 4 GB, with the test version of 1.9.7: 8192 MB, seen in GPU-Z, [reported in issue #54](../../issues/54). A sixth one works on an X79 board (PlexHD X79T, Xeon E5-1620) in Windows 10, with the same version: 8192 MB, seen in `nvidia-smi`, [reported in issue #61](../../issues/61) |
 | GTX 1660 Ti (TU116, `10de:2182`) | 8 GB | ✅ Works in Windows 11 on an AMD board (ASRock B450M-HDV R4.0, Ryzen 5 1600 AF) with Secure Boot off: 8 GB in the report, and Resizable BAR shows as on, as its owner says, [reported in issue #17](../../issues/17) |
 | GTX 1660 (TU116) | 8 GB | 🟢 Expected to work: same chip as the three above. Not reported yet, so please [tell us](../../issues/new/choose) |
 | GTX 1650 in a laptop (TU117, `10de:1f91`) | 4 GB | ✅ Works in Windows 10 on a laptop with an Intel Core i5-9300H, with Secure Boot off: 4 GB in the report, [reported in issue #26](../../issues/26). A laptop [needs more care](#laptops) |
-| GTX 1650 in a laptop (TU117, `10de:1f99`) | 4 GB | ✅ Works in Windows 11 on an HP 15-ec2021ax (Ryzen 5 4600H) without Above 4G Decoding, with the test version 1.9.7-test.2 and Secure Boot off: 4096 MB, seen in GPU-Z, [reported in issue #51](../../issues/51). Works in Windows 10 too, on an MSI GF63 Thin 9SCXR with 1.9.6 and Secure Boot off: 4 GB in the report, and Resizable BAR shows as on, as its owner says, [reported in issue #63](../../issues/63). A laptop [needs more care](#laptops) |
+| GTX 1650 in a laptop (TU117, `10de:1f99`) | 4 GB | ✅ Works in Windows 11 on an HP 15-ec2021ax (Ryzen 5 4600H) without Above 4G Decoding, with a test version of 1.9.7 and Secure Boot off: 4096 MB, seen in GPU-Z, [reported in issue #51](../../issues/51). Works in Windows 10 too, on an MSI GF63 Thin 9SCXR with 1.9.6 and Secure Boot off: 4 GB in the report, and Resizable BAR shows as on, as its owner says, [reported in issue #63](../../issues/63). A laptop [needs more care](#laptops) |
 | GTX 1630 (TU117) | 4 GB | 🟡 Same chip as the GTX 1650 above, not tried yet |
 | RTX 3060 12 GB (`10de:2504`) | 16 GB | ✅ Works in Windows on an AMD board (Gigabyte B450 AORUS ELITE, Ryzen 5 2600X) with 1.9.1 and 1.9.2: 16384 MB, seen in GPU-Z, [reported in discussion #8](../../discussions/8). Works in Windows 11 too on an Intel board whose BIOS has no Above 4G Decoding at all, as its owner says (Gigabyte Z97M-DS3H, Core i5-4690K), from 1.9.3 on: 16384 MB, seen in GPU-Z, [reported in issue #12](../../issues/12). The first RTX 30 card with this program |
 | RTX 5060 Ti 16 GB | 16 GB | ✅ Works in Windows 10 on an ASUS H81M-D that has no Above 4G Decoding, as its owner says. An RTX 5070 Ti is in the same PC, on an adapter in a small slot, and has 4 GB. The report shows both windows, [reported in issue #53](../../issues/53) |
 | RTX 30, 40 and 50, on a board **without** a Resizable BAR setting | As big as the card's memory (RTX 3080 10 GB: 16 GB) | 🟡 The card offers these sizes itself; the program asks for them as such a BIOS would. Works on the RTX 3060 and the RTX 5060 Ti above; the others are not tried yet, so please [tell us](../../issues/new/choose) |
 | RTX 30, 40 and 50, on a board **with** a Resizable BAR setting | | Use the BIOS setting: it is the board maker's own way, and needs no stick |
-| RTX 3060 Ti, 3070, 3080, 3090 whose own firmware has no Resizable BAR (some early ones) | | 🟡 New in the test version [1.9.7-test.3](../../releases/tag/v1.9.7-test.3): the program asks for the big window through the same register as on RTX 20 cards, if the card has it. That works in Linux on two RTX 3080 with 20 GB ([geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize)); nobody has tried it in Windows yet. Up to 1.9.6 the program changes nothing on these cards |
+| RTX 3060 Ti, 3070, 3080, 3090 whose own firmware has no Resizable BAR (some early ones) | | 🟡 Only in the test version [1.9.7-test.3](../../releases/tag/v1.9.7-test.3) so far: the program asks for the big window through the same register as on RTX 20 cards, if the card has it. That works in Linux on two RTX 3080 with 20 GB ([geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize)); nobody has tried it in Windows yet. All other versions, 1.9.7 too, change nothing on these cards |
 | GTX 1080 Ti (GP102, `10de:1b06`) | 16 GB | ✅ Works in Windows 11 from 1.9.3 on, on an AMD board (Gigabyte A520M K V2, Ryzen 5 5500) with Secure Boot on: 16384 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #27](../../issues/27). *GPU-Z* says *Enabled* and *Unsupported GPU* there. On Linux [Carl-Llewellyn](https://github.com/Carl-Llewellyn/1080ti-resizableBAR) did it first. [Read this first](#gtx-10-and-titan-v) |
 | GTX 1080 (GP104, `10de:1b80`) | 8 GB | ✅ Works in Windows 11 on an ASRock B850M Pro-A (Ryzen 5 9600X) with 1.9.6 and Secure Boot on: 8 GB, seen in Device Manager, [reported in issue #64](../../issues/64). [Read this first](#gtx-10-and-titan-v) |
 | GTX 1070 (GP104, `10de:1b81`) | 8 GB | ✅ Works in Windows 10 on an ASUS ROG Maximus V Gene (Core i7-3770K) without Above 4G Decoding, with 1.9.6 and Secure Boot on: 8192 MB, seen in `nvidia-smi`, and NVIDIA's driver uses nearly all of it, [reported in issue #44](../../issues/44). [Read this first](#gtx-10-and-titan-v) |
@@ -240,7 +240,7 @@ press **R** for a report that changes nothing, and [tell us how it went](../../i
 | RX 470 4 GB (Polaris 10, `1002:67df`) | 2 GB | ✅ Works in Windows 11 on an Intel board without Above 4G Decoding (MSI Z97 Gaming 5) with Secure Boot off, with 1.9.4, [reported in issue #38](../../issues/38). It gets 2 GB on purpose, [see below](#amd-cards). Its owner has the modified driver R.ID, measured more fps in one game and prefers it on, but there are short freezes now and then that don't come without the big window |
 | RX 5500 XT 8 GB (Navi 14, `1002:7340`) | 8 GB | ✅ Works in CachyOS on an AMD board without Above 4G Decoding (Medion P2A4-EM, Ryzen 5 1600) with Secure Boot off, from 1.9.6 on: 8 GB in `lspci`. In its owner's game about 25 to 30 fps at 1280x720, where it was 8 to 10 at 640x360 before, [reported in issue #40](../../issues/40). Not tried with Windows yet |
 | RX 580 8 GB (Polaris 10, `1002:67df`) | 8 GB | ✅ Works in Windows 10 on an AMD board (ASRock A320M Pro4 R2.0, Ryzen 5 3350G) with Secure Boot off, with 1.9.6 and AMD's driver 24.3.1, [reported in issue #56](../../issues/56). No game has been tried with it yet |
-| RX 7600 8 GB (Navi 33) | 8 GB | ✅ Works in Windows 11 and CachyOS on an AMD board without Above 4G Decoding (HP 870E, Ryzen 5 5600G), with the test version 1.9.7-test.1. Its owner played for several hours without trouble, [reported in issue #45](../../issues/45) |
+| RX 7600 8 GB (Navi 33) | 8 GB | ✅ Works in Windows 11 and CachyOS on an AMD board without Above 4G Decoding (HP 870E, Ryzen 5 5600G), with a test version of 1.9.7. Its owner played for several hours without trouble, [reported in issue #45](../../issues/45) |
 | RX 480, 570, 590, 460, 550, the RX 470 with 8 GB and the RX 560 with 2 GB | As big as the card's memory; 2 GB on a 4 GB card | 🟡 Not confirmed on a real card yet. [ReBarLab](https://github.com/eduhd2412/ReBarLab) gave an RX 570 its window from a USB stick in a similar way. Windows needs [a setting](#amd-cards) |
 | RX Vega 56, 64, Radeon VII | As big as the card's memory | ✅ An RX Vega 56 has its 8 GB in Windows 11 on a Gigabyte B450 AORUS ELITE V2, seen in GPU-Z, and *Smart Access Memory* is on with the modified driver R.ID 25.3.1, [reported in issue #42](../../issues/42). AMD's driver needs [a setting](#amd-cards) for it, and with 26.12.1 that setting gave a black screen there. The RX Vega 64 and the Radeon VII are not tried yet |
 | The other RX 5000, 6000, 7000 and 9000, on a board **without** a Resizable BAR setting | As big as the card's memory | 🟡 New. Only the RX 6750 GRE, RX 7600, RX 6600, RX 6600M and RX 5500 XT above have been tried yet |
@@ -307,7 +307,7 @@ without the help of Above 4G Decoding an ASUS Z97-P ([issue #14](../../issues/14
 Gigabyte Z97M-DS3H ([issue #12](../../issues/12)), a Gigabyte GA-B250M-D3H ([issue #21](../../issues/21)), a Gigabyte GA-B75M-D3H
 ([issue #10](../../issues/10)), an MSI Z97 Gaming 5 ([issue #38](../../issues/38)), an ASUS ROG Maximus V Gene ([issue #44](../../issues/44)) and an HP 805F ([issue #28](../../issues/28)). From 1.9.6 on also
 a first AMD board without that help, a Medion P2A4-EM with a Ryzen 5 1600, in CachyOS ([issue #40](../../issues/40)).
-A first X79 board, a PlexHD X79T with a Xeon E5-1620, works with the test version [1.9.7-test.3](../../releases/tag/v1.9.7-test.3). Above 4G Decoding
+A first X79 board, a PlexHD X79T with a Xeon E5-1620, works from [1.9.7](../../releases/tag/v1.9.7) on. Above 4G Decoding
 is on there, and the BIOS setting *MMIOH Size* is at 128G ([issue #61](../../issues/61)).
 A first PC with two cards works too ([issue #53](../../issues/53)).
 Other Intel and AMD boards, the other RTX 30 and newer cards, and the other AMD cards
@@ -514,7 +514,7 @@ And you hear what came of it, if your PC has a speaker on its board (many don't:
 
 | Beep | What it means |
 |---|---|
-| **One long** | The big window is open, and Windows starts |
+| **One** | The big window is open, and Windows starts |
 | **Two short** | It did not open. Windows starts as always, or the PC restarts first |
 
 In Windows, `Scorpions-Rebar-Games.exe` says it too: if the window is not open, it shows what came of the last start
@@ -739,11 +739,11 @@ and nothing in the BIOS or on the card.
   | ASUS ROG Maximus V Gene | Core i7-3770K | GTX 1070 | 8 GB ([issue #44](../../issues/44)) |
   | MSI Z97 Gaming 5 | not told | RX 470 4 GB | 2 GB ([issue #38](../../issues/38)) |
   | Medion P2A4-EM, from 1.9.6 on | Ryzen 5 1600 | RX 5500 XT | 8 GB, in Linux ([issue #40](../../issues/40)) |
-  | HP 870E, with the test version 1.9.7-test.1 | Ryzen 5 5600G | RX 7600 | 8 GB ([issue #45](../../issues/45)) |
+  | HP 870E, from 1.9.7 on | Ryzen 5 5600G | RX 7600 | 8 GB ([issue #45](../../issues/45)) |
   | ASUS H81M-D | not told | RTX 5060 Ti 16 GB | 16 GB ([issue #53](../../issues/53)) |
   | Acer Predator PO3-600 | Core i7-8700 | GTX 1060 6 GB | 8 GB ([issue #62](../../issues/62)) |
-  | Gigabyte AB350N-Gaming WIFI, with the test version 1.9.7-test.3 | Ryzen 5 1600 AF | GTX 1660 Super | 8 GB ([issue #54](../../issues/54)) |
-  | HP 15-ec2021ax, a laptop, with the test version 1.9.7-test.2 | Ryzen 5 4600H | GTX 1650 | 4 GB ([issue #51](../../issues/51)) |
+  | Gigabyte AB350N-Gaming WIFI, from 1.9.7 on | Ryzen 5 1600 AF | GTX 1660 Super | 8 GB ([issue #54](../../issues/54)) |
+  | HP 15-ec2021ax, a laptop, from 1.9.7 on | Ryzen 5 4600H | GTX 1650 | 4 GB ([issue #51](../../issues/51)) |
 
   On the two ASUS boards the setting is on, but the BIOS puts nothing above 4 GB all the same.
 - **Linux:** on the HP 805F with its RX 6600, CachyOS runs with the 8 GB and has been stable so far, as its owner says. GRUB's
@@ -762,13 +762,13 @@ and nothing in the BIOS or on the card.
   for a card up there when Above 4G Decoding is on. That sets registers in every core of the processor, which stay so while
   Windows runs, until the next restart. The program checks them all, and if they are not right, it stops before the window
   and puts everything back. It works on that board, on the HP 805F, on the ASUS D820MT and on the Acer PO3-600.
-- **Which boards.** We looked at the tables of 74 real desktop boards, and it fits 65 of them. Laptops can try it from the
-  test version [1.9.7-test.3](../../releases/tag/v1.9.7-test.3) on: it fits 184 of 190 we looked at. It works on the first real one, an HP 15-ec2021ax with a
+- **Which boards.** We looked at the tables of 74 real desktop boards, and it fits 65 of them. Laptops can try it from
+  [1.9.7](../../releases/tag/v1.9.7) on: it fits 184 of 190 we looked at. It works on the first real one, an HP 15-ec2021ax with a
   GTX 1650 and a Ryzen 5 4600H ([issue #51](../../issues/51)). It does not
   fit most boards for Intel's X processors (X99, X299) and AMD's Threadripper. On an AMD board the processor also has
   to pass these addresses on to the card without the setting. The program reads that from the processor. On the first
   such board it works from 1.9.6 on, with a Ryzen 5 1600 and Linux ([issue #40](../../issues/40)). The second one, a Ryzen 5 5600G, runs Windows 11 and Linux
-  with 1.9.7-test.1, which can also use a place that the BIOS left out of its own list ([issue #45](../../issues/45)). The same
+  from 1.9.7 on, which can also use a place that the BIOS left out of its own list ([issue #45](../../issues/45)). The same
   works on a third one, a Ryzen 5 1600 AF, in Windows 11 ([issue #54](../../issues/54)).
   1.9.6 can also read it from Zen 4 and Zen 5 (AM5), but that has only been tried in simulation. Where something does not fit, the
   program changes nothing and says why: either *its processor passes nothing above 4 GB on to the card*, or
@@ -893,8 +893,8 @@ setup whether the card still stays awake.
 </details>
 
 **No Above 4G Decoding in the BIOS setup?** Many laptops do not have it. Press **R** then: the report says
-whether the big window is possible. 1.9.6 always says no to a laptop where *nothing lies above 4 GB*. From the test version
-[1.9.7-test.3](../../releases/tag/v1.9.7-test.3) on, it uses the
+whether the big window is possible. 1.9.6 always says no to a laptop where *nothing lies above 4 GB*. From
+[1.9.7](../../releases/tag/v1.9.7) on, it uses the
 [way for boards without the setting](#boards-without-above-4g-decoding) there too. By the tables of 190 real laptops it fits nearly
 all of them. **It works on the first real one,** an HP 15-ec2021ax with a GTX 1650: 4 GB in Windows 11
 ([issue #51](../../issues/51)). Please do
@@ -1111,7 +1111,7 @@ only from an administrator. What follows is for NVIDIA cards; [AMD's are below](
 - **Find the best** measures a game with Off, On, 1.5 GB and Full, one game start each. Then it leaves
   the game at the best one. Pick the game, click the button and do what it says: start the game, stand
   still at a busy spot, press **Ctrl+Alt+B**. It beeps, measures the frame rate for a minute, and beeps
-  twice. From the test version 1.9.7-test.2 on it first counts down from 5 in a corner over the game; in exclusive
+  twice. From 1.9.7 on it first counts down from 5 in a corner over the game; in exclusive
   full screen you only hear the beeps. Then start the game again for the next one, at the same spot. Turn VSync and any frame limit
   off first: they hide the difference. A setting wins if it is at least 3% faster, or as fast and
   clearly smoother: its slowest 1% of frames (the "1% lows") at least 10% higher. Otherwise the game
@@ -1182,7 +1182,7 @@ Windows' Explorer, and neither does the report on it.
 
 | What you see | What to do |
 |---|---|
-| *turn on Above 4G Decoding* | Turn it on in the BIOS setup; on some boards CSM has to be off too. If your BIOS has no such setting, or it is on already, the program [does it another way](#boards-without-above-4g-decoding), for Windows from 1.9.3 on and for Linux from 1.9.5 on, and on laptops from 1.9.7-test.2 on. If it says *this program does not know this board well enough yet*, please [send us the report](../../issues/new/choose): it has what we need to teach it. If it says *its processor passes nothing above 4 GB on to the card*, it can't help there |
+| *turn on Above 4G Decoding* | Turn it on in the BIOS setup; on some boards CSM has to be off too. If your BIOS has no such setting, or it is on already, the program [does it another way](#boards-without-above-4g-decoding), for Windows from 1.9.3 on and for Linux from 1.9.5 on, and on laptops from 1.9.7 on. If it says *this program does not know this board well enough yet*, please [send us the report](../../issues/new/choose): it has what we need to teach it. If it says *its processor passes nothing above 4 GB on to the card*, it can't help there |
 | *no free place above 4 GB*, on a PC with an AMD processor | Is Above 4G Decoding on? Then it can be a mistake in 1.9.0 and older, which look for a place too high up on some Ryzen PCs ([issue #7](../../issues/7)). Version 1.9.1 has the fix. No such setting, or still the same? Please send the report |
 | *No Windows or Linux that starts through UEFI* | Windows installed the old way: see [Windows installed the old way](#windows-installed-the-old-way). Linux installed the old way cannot be used here |
 | *the card's window is not where the slot's window is* | Seen on a laptop whose BIOS opens room above 4 GB, but leaves the card below ([issue #29](../../issues/29)). From 1.9.3 on, the program can handle that, and it works on that laptop now |

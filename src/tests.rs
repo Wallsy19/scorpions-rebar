@@ -2003,12 +2003,14 @@ fn table_at(at: u64) -> Vec<u8> {
 /// Runs the whole program on `m`, until Windows has the PC, it restarts, or it waits for a key that
 /// does not come. The PC before and after.
 fn boot(m: M) -> (M, M, u64) {
+    let trial = TRIAL.get();
     let (send, receive) = std::sync::mpsc::channel();
     let before = m.clone();
     let (frame_send, frame_receive) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .stack_size(4 << 20)
         .spawn(move || {
+            TRIAL.set(trial);
             let format = m.format.unwrap_or(1);
             let per_line = m.per_line.unwrap_or(1920);
             let bytes = m.frame_bytes.unwrap_or(1920 * 1080 * 4);
@@ -2911,7 +2913,7 @@ fn started_by_the_pc_itself_it_opens_the_window_and_notes_the_time() {
     assert!(report(&after).contains("big window, by the PC's clock: 2026-12-31 15:05"), "{}", report(&after));
     assert!(report(&after).contains("RESULT: 2026-12-31 15:05, the big window is open"), "{}", report(&after));
     // Whoever tries it hears what a good start sounds like; whoever chose the stick needs no beep.
-    assert_eq!(after.beeps, [800]);
+    assert_eq!(after.beeps, [400]);
     assert!(after.cleared == 1 && boot(pc(Board::RyzenHigh, mine())).1.beeps.is_empty());
 }
 
@@ -3043,12 +3045,12 @@ fn a_laptop_waits_for_a_key_unless_the_setups_entry_started_it() {
     // The setup's try: the warning, 10 seconds, and the big window.
     let (_, after, _) = boot(on_a_laptop(once(Board::IntelLaptop)));
     clean(&after);
-    assert!(after.big_when_started && after.started_file.as_deref() == Some(WINDOWS_FILE) && after.beeps == [800], "{}", after.text);
+    assert!(after.big_when_started && after.started_file.as_deref() == Some(WINDOWS_FILE) && after.beeps == [400], "{}", after.text);
     assert!(shown(&after).contains("save your work often.") && shown(&after).contains("Without a key, the big window in 10 seconds."), "{}", after.text);
     // Every time: nothing to see, and N is there as on every PC.
     let (_, after, _) = boot(on_a_laptop(every(Board::IntelLaptop)));
     clean(&after);
-    assert!(after.big_when_started && silent(&after) && after.beeps == [800], "{}", after.text);
+    assert!(after.big_when_started && silent(&after) && after.beeps == [400], "{}", after.text);
     let (before, after, frame) = boot(M { keys: VecDeque::from([(3, 'n')]), ..on_a_laptop(every(Board::IntelLaptop)) });
     clean(&after);
     assert!(after.writes == 0 && after.started_file.as_deref() == Some(WINDOWS_FILE) && silent(&after), "{}", after.text);
@@ -3107,7 +3109,7 @@ fn every_time_there_is_nothing_to_see_and_one_long_beep() {
         assert!(after.big_when_started && after.started_file.as_deref() == Some(WINDOWS_FILE), "{board:?}: {}", after.text);
         assert_eq!(after.started_options, b"WINDOWS");
         assert!(silent(&after), "{board:?}: {}", after.text);
-        assert_eq!(after.beeps, [800]);
+        assert_eq!(after.beeps, [400]);
         // A second for a key, and the beep.
         assert!(after.stalled < 2_500_000, "{board:?}: {}", after.stalled);
         for part in ["big window, by the PC's clock: 2026-12-31 15:05\r\n", "RESULT: 2026-12-31 15:05, the big window is open\r\n"] {
@@ -3183,7 +3185,7 @@ fn every_time_the_second_quick_restart_in_a_row_goes_to_windows_as_always() {
     // A restart after an update, or a hang: it shows itself, and N is there.
     let second = next(&first.parts, 9, &[]);
     assert!(second.big_when_started && shown(&second).contains("less than 10 minutes ago. If it did not work, press N now."), "{}", second.text);
-    assert!(shown(&second).contains("Without a key, the big window in 10 seconds.") && second.beeps == [800]);
+    assert!(shown(&second).contains("Without a key, the big window in 10 seconds.") && second.beeps == [400]);
     assert!(report(&second).contains("15:09, soon after the one before\r\n"), "{}", report(&second));
     let with_n = next(&first.parts, 9, &[(20, 'n')]);
     assert_eq!((with_n.writes, with_n.started_file.as_deref(), with_n.beeps.len()), (0, Some(WINDOWS_FILE), 0));
@@ -3220,7 +3222,7 @@ fn the_try_may_come_soon_after_the_setup_saw_windows() {
         }
         let (_, after, _) = boot(m);
         clean(&after);
-        assert_eq!((after.big_when_started, after.beeps), (big, if big { vec![800] } else { vec![150, 150] }), "{}", after.text);
+        assert_eq!((after.big_when_started, after.beeps), (big, if big { vec![400] } else { vec![150, 150] }), "{}", after.text);
     }
 }
 
@@ -3232,7 +3234,7 @@ fn every_time_a_failure_is_seen_and_heard() {
         (|m| m.no_size = true, "does not offer that size", &[150, 150]),
         (|m| m.dead = true, "did not answer at the new address", &[150, 150]),
         (|m| m.holds_on = true, "did not let go", &[150, 150]),
-        (|m| m.comes_back = true, "Windows did not start", &[800, 150, 150]),
+        (|m| m.comes_back = true, "Windows did not start", &[400, 150, 150]),
     ];
     for (change, why, beeps) in ways {
         let mut m = every(Board::RyzenLow);
@@ -3578,7 +3580,7 @@ fn a_gtx_10_waits_for_a_key_below_a_warning() {
             let (before, after, frame) = boot(m);
             clean(&after);
             assert!(after.waiting && after.writes == 0 && after.started.is_none(), "{}", after.text);
-            assert!(shown(&after).contains("only four kinds of these cards have run Windows with the big window so far"), "{}", after.text);
+            assert!(shown(&after).contains("only five kinds of these cards have run Windows with the big window so far"), "{}", after.text);
             untouched(&before, &after, frame);
         }
         // N there: Windows as always, and the report says why.
@@ -3834,7 +3836,7 @@ fn a_laptop_without_above_4g_decoding_gets_its_window_and_a_word_more() {
             assert!(after.big_when_started && after.started == Some(1), "{name}");
             assert_eq!((after.f[after.gpu].bar(0x14), after.bar1_size() >> 30), (0xa_0000_0000, 8), "{name}");
             steps_stay_inside(&before, &after);
-            assert_eq!(shown(&after).contains("Nobody has tried this on a laptop yet"), profile != 1, "{name}");
+            assert_eq!(shown(&after).contains("Only one laptop has tried this so far"), profile != 1, "{name}");
         }
     }
 }
@@ -4167,6 +4169,25 @@ fn an_early_rtx_30_gets_its_window_through_turings_register() {
             }
         }
     }
+}
+
+thread_local! {
+    /// Is the program a test version?
+    pub static TRIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+#[test]
+fn what_nobody_tried_yet_runs_in_test_versions_only() {
+    assert!(crate::is_trial("1.9.8-test.1") && !crate::is_trial("1.9.7"));
+    TRIAL.set(false);
+    for board in BOARDS {
+        let (before, after, frame) = boot(early(board, (0x2206, "RTX 3080 20 GB", 20480)));
+        assert!(after.bad.is_empty(), "{board:?}: {:#?}", after.bad);
+        assert!(shown(&after).contains(crate::card::SMALL) && report(&after).contains("its size register: "), "{board:?}:\n{}", after.text);
+        assert_eq!((after.writes, after.started), (0, Some(1)));
+        untouched(&before, &after, frame);
+    }
+    TRIAL.set(true);
 }
 
 #[test]
@@ -5798,7 +5819,7 @@ fn without_above_4g_decoding_an_nvidia_card_starts_linux_with_the_window() {
             let (_, after, _) = start_the_other(m, '\r');
             let text = shown(&after);
             assert!(after.started.is_some() && after.big_when_started, "{alone}: {text}");
-            assert!(text.contains("It works with Windows and Linux on a few PCs so far, only two of them with an AMD processor."), "{text}");
+            assert!(text.contains("It works with Windows and Linux on about 15 PCs so far, four of them with an AMD processor."), "{text}");
         }
     }
     // Windows beside it still gets the window.
@@ -5938,7 +5959,7 @@ fn without_above_4g_decoding_an_amd_card_starts_linux_with_the_window() {
         assert!(after.big_when_started, "{file}: {}", after.text);
         assert_eq!(after.started_file.as_deref(), Some(file), "{}", after.text);
         let text = shown(&after);
-        assert!(text.contains("It works with Windows and Linux on a few PCs so far, only two of them with an AMD processor."), "{text}");
+        assert!(text.contains("It works with Windows and Linux on about 15 PCs so far, four of them with an AMD processor."), "{text}");
         assert!(text.contains("with the window"), "{text}");
     };
     for card in AMD {
@@ -6112,7 +6133,7 @@ fn a_board_that_caches_everything_there_gets_its_window_with_the_cache_kept_out(
         ] {
             assert!(report(&after).contains(&t), "{name}, {t}: {}", report(&after));
         }
-        assert!(shown(&after).contains("It works with Windows and Linux on a few PCs so far, only two of them with an AMD processor."), "{name}: {}", after.text);
+        assert!(shown(&after).contains("It works with Windows and Linux on about 15 PCs so far, four of them with an AMD processor."), "{name}: {}", after.text);
         steps_stay_inside(&before, &after);
     }
 }
@@ -6424,7 +6445,7 @@ fn a_board_with_nothing_above_4_gb_waits_for_a_key_below_a_warning() {
     m.pascal = Some(pascal(&mut m, g, 0, card.2));
     let (_, after, _) = boot(m);
     let text = shown(&after);
-    assert!(after.big_when_started && text.contains("only four kinds of these cards have run Windows") && text.contains("Above 4G Decoding and it is off, turn that on instead"), "{text}");
+    assert!(after.big_when_started && text.contains("only five kinds of these cards have run Windows") && text.contains("Above 4G Decoding and it is off, turn that on instead"), "{text}");
 }
 
 #[test]

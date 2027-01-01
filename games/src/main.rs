@@ -811,8 +811,9 @@ fn turn_amd(way: Way) {
         return;
     }
     match amd::switch(registry(), &cards, on) {
-        // Only with the big window open now: without it, there is nothing the driver could use.
-        Ok(()) if on && card_window() > 256 => restart_amd(&cards),
+        // Only with the big window open now: without it, there is nothing the driver could use. Nobody has told us
+        // yet how it went on a real PC, so it is in test versions only.
+        Ok(()) if on && VERSION.contains('-') && card_window() > 256 => restart_amd(&cards),
         Ok(()) => ask(amd::done(on), 0x40),
         Err(e) => ask(&format!("{}\n\n{e}", t!("It did not work.")), 0x10),
     };

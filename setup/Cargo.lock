@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "scorpions-rebar-setup"
-version = "1.9.7-test.3"
+version = "1.9.7"

@@ -825,6 +825,10 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, mut fam: Fam
         let at = [VENDOR_BLOCK, VENDOR_HEAD, SUPPORTED, SIZE_OVERRIDE].map(|o| g.read(o));
         let _ = writeln!(out, "no big size listed; its size register: {} {} {} {}", Hex(at[0]), Hex(at[1]), Hex(at[2]), Hex(at[3]));
         let [Some(vendor), Some(head), Some(supported), Some(s)] = at else { return Err(SMALL) };
+        // Nobody has tried it with Windows on a real card yet.
+        if !crate::trial() {
+            return Err(SMALL);
+        }
         let same = (sizes_at, control_at) == (SIZES, CONTROL) && rebar & 0xffff == REBAR_ID && control & 7 == number;
         if !same || vendor & 0xf_ffff != 0x1_000b || head != 0x0241_0001 || supported >> 11 & 1 == 0 || memory.is_none() {
             return Err(SMALL);

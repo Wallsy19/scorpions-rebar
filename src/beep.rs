@@ -15,7 +15,7 @@ const DIVISOR: [u8; 2] = 1193u16.to_le_bytes();
 /// `bs` is the firmware's.
 pub unsafe fn good(bs: &BootServices) {
     // SAFETY: as the caller says.
-    unsafe { tone(bs, 800) };
+    unsafe { tone(bs, 400) };
 }
 
 /// # Safety
