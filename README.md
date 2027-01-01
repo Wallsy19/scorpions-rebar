@@ -1616,11 +1616,11 @@ f1hxud54a7cfsyiofqt5dbuzjn5zvlgn6z6yvudgq
 
 Everyone here helped to keep this going. Thank you, it really means a lot to me! ❤️
 
-| | Who | When |
-|---|---|---|
-| 🥇 | **A kind stranger**, the very first donation ever | January 2027 |
+| | Who | Amount | When |
+|---|---|---|---|
+| 🥇 | **A kind stranger**, the very first donation ever | £2 | January 2027 |
 
-**Want to be on it?** Any amount counts, and I never show how much it was. After you donated, send a mail to
+**Want to be on it?** Any amount counts. After you donated, send a mail to
 [Wallsy24@proton.me](mailto:Wallsy24@proton.me?subject=Donation%20wall) with:
 
 - a screenshot of your donation. Please cover your address, card number and anything else that's private
