@@ -14,6 +14,7 @@ use games::fps::{self, Fps};
 use games::guide::Guide;
 use games::lang::{self, LANGS, Lang, join};
 use games::last::{self, Last};
+use games::overlay::{self, Overlay};
 use games::radeon::{Radeon, Way};
 use games::report;
 use games::sleep::{self, Sleeps};
@@ -46,6 +47,7 @@ const WM_CTLCOLORSTATIC: u32 = 0x138;
 const WM_LBUTTONDOWN: u32 = 0x201;
 const WM_LBUTTONDBLCLK: u32 = 0x203;
 const WM_DPICHANGED: u32 = 0x2e0;
+const WM_TIMER: u32 = 0x113;
 const WM_HOTKEY: u32 = 0x312;
 /// From the helper threads: the card and the games; a measurement's end; an AMD card, looked at again.
 const FOUND: u32 = 0x8001;
@@ -58,6 +60,12 @@ const MEASURE_THIS: u32 = 0x8004;
 const NEWER: u32 = 0x8005;
 const LOADING: u32 = 0x8006;
 const LOADED: u32 = 0x8007;
+
+/// The timers: a second of the countdown; a second in which the box says that it is done.
+const SECOND: usize = 1;
+const READ: usize = 2;
+/// So many seconds it says so.
+const READING: u32 = 5;
 
 const CHILD: u32 = 0x5000_0000;
 const TAB: u32 = 0x1_0000;
@@ -125,6 +133,14 @@ struct Measured {
     result: Result<Fps, String>,
 }
 
+/// What is measured when the countdown is over.
+struct Starting {
+    left: u32,
+    program: Running,
+    game: Game,
+    level: Level,
+}
+
 #[derive(Default)]
 struct App {
     window: Cell<isize>,
@@ -141,6 +157,11 @@ struct App {
     looking: Cell<bool>,
     look_again: Cell<bool>,
     measuring: Cell<bool>,
+    starting: RefCell<Option<Starting>>,
+    /// The box over the game.
+    overlay: RefCell<Option<Overlay>>,
+    /// The seconds it still says that it is done.
+    reading: Cell<u32>,
     /// Another program has Ctrl+Alt+B.
     no_key: Cell<bool>,
     guide: RefCell<Option<Guide>>,
@@ -1170,6 +1191,12 @@ fn finished() {
 /// Ends "Find the best" early: the game gets back what it had.
 fn stop(why: &str) {
     CANCEL.store(true, Ordering::Relaxed);
+    // Still counting down: nothing will report the end of a measurement.
+    if app(|a| a.starting.borrow_mut().take()).is_some() {
+        unsafe { KillTimer(window(), SECOND) };
+        app(|a| a.measuring.set(false));
+    }
+    close_overlay();
     match app(|a| a.guide.borrow_mut().take()) {
         Some(g) if g.amd => say(STATUS, &g.stopped(why, amd_level())),
         _ => put_back(why),
@@ -1195,7 +1222,13 @@ fn put_back(why: &str) {
     say(STATUS, &join(&[why, &t!("{0} is back at {1}, from its next start.", game.name, to.said())]));
 }
 
+fn close_overlay() {
+    unsafe { KillTimer(window(), READ) };
+    app(|a| *a.overlay.borrow_mut() = None);
+}
+
 fn measure(front: Option<Running>) {
+    let over = unsafe { GetForegroundWindow() };
     if app(|a| a.measuring.get() || a.updating.get()) {
         return;
     }
@@ -1251,15 +1284,74 @@ fn measure(front: Option<Running>) {
     let set_to = report::set_to(radeon().map(|r| r.way), level);
     say(STATUS, &t!("Measuring {0} for {1} seconds, {2}. Leave the game in front...", game.name, SECONDS, set_to));
     CANCEL.store(false, Ordering::Relaxed);
+    close_overlay();
+    app(|a| {
+        *a.overlay.borrow_mut() = Overlay::new(over, a.icon.get() as HANDLE);
+        *a.starting.borrow_mut() = Some(Starting { left: overlay::COUNT, program, game, level });
+    });
+    // At once: a game that has the screen for itself hides the countdown.
+    sound(&[(900, 200)]);
+    show_countdown();
+    unsafe { SetTimer(window(), SECOND, 1000, null()) };
+}
+
+fn show_countdown() {
+    app(|a| {
+        if let (Some(o), Some(s)) = (&*a.overlay.borrow(), &*a.starting.borrow()) {
+            o.say(&overlay::starting(s.left));
+        }
+    });
+}
+
+/// Said anew each second, as the countdown is: a game can go on top of the box meanwhile.
+fn show_done() {
+    let left = app(|a| a.reading.replace(a.reading.get().saturating_sub(1)));
+    if left == 0 {
+        return close_overlay();
+    }
+    app(|a| a.overlay.borrow().iter().for_each(|o| o.say(overlay::done())));
+}
+
+/// A second of the countdown is over; after the last one the box hides, and it measures.
+fn second() {
+    if app(|a| a.starting.borrow().as_ref().is_some_and(|s| gone(&s.program))) {
+        unsafe { KillTimer(window(), SECOND) };
+        let Some(Starting { game, level, .. }) = app(|a| a.starting.borrow_mut().take()) else { return };
+        return measured(Measured { game, level, result: Err(closed()) });
+    }
+    let left = app(|a| {
+        a.starting.borrow_mut().as_mut().map(|s| {
+            s.left -= 1;
+            s.left
+        })
+    });
+    if left != Some(0) {
+        return show_countdown();
+    }
+    unsafe { KillTimer(window(), SECOND) };
+    app(|a| a.overlay.borrow().iter().for_each(Overlay::hide));
+    if let Some(s) = app(|a| a.starting.borrow_mut().take()) {
+        run(s);
+    }
+}
+
+/// The game was closed; another program can have its number by now.
+fn gone(program: &Running) -> bool {
+    sys::running(program.pid).is_none_or(|p| p.started != program.started)
+}
+
+fn closed() -> String {
+    t!("The game was closed before the minute was over.").into()
+}
+
+fn run(Starting { program, game, level, .. }: Starting) {
     let h = window() as isize;
     std::thread::spawn(move || {
-        unsafe { Beep(900, 200) };
         let result = fps::measure(program.pid, Duration::from_secs(SECONDS), &CANCEL);
         #[cfg(debug_assertions)]
         let result = if made_up().is_some() { made_up_frames(level) } else { result };
         // A game that was closed meanwhile was not measured.
-        let gone = sys::running(program.pid).is_none_or(|p| p.started != program.started);
-        let result = if gone { Err(t!("The game was closed before the minute was over.").into()) } else { result };
+        let result = if gone(&program) { Err(closed()) } else { result };
         let m = Box::new(Measured { game, level, result });
         unsafe { PostMessageW(h as HWND, MEASURED, 0, Box::into_raw(m) as isize) };
     });
@@ -1269,15 +1361,20 @@ fn measured(m: Measured) {
     app(|a| a.measuring.set(false));
     // "Stop" was pressed: it has said so already.
     if CANCEL.load(Ordering::Relaxed) {
+        close_overlay();
         return;
     }
     let r = match m.result {
         Ok(r) => r,
         Err(e) => {
+            close_overlay();
             return no(&join(&[t!("{0} was not measured.", m.game.name).as_str(), &e, t!("Press Ctrl+Alt+B to try again.")]));
         }
     };
     sound(&[(900, 150), (1300, 300)]);
+    app(|a| a.reading.set(READING));
+    show_done();
+    unsafe { SetTimer(window(), READ, 1000, null()) };
     let run = Run {
         game: m.game.name.clone(),
         file: file(&m.game.path).into(),
@@ -1557,6 +1654,8 @@ unsafe extern "system" fn procedure(h: HWND, message: u32, w: WPARAM, l: LPARAM)
                 _ => (),
             },
             WM_HOTKEY => measure(in_front()),
+            WM_TIMER if w == SECOND => second(),
+            WM_TIMER if w == READ => show_done(),
             #[cfg(debug_assertions)]
             MEASURE_THIS if made_up().is_some() => measure(sys::running(w as u32)),
             WM_DPICHANGED => {
@@ -1590,6 +1689,7 @@ unsafe extern "system" fn procedure(h: HWND, message: u32, w: WPARAM, l: LPARAM)
             }
             WM_DESTROY => {
                 CANCEL.store(true, Ordering::Relaxed);
+                close_overlay();
                 fps::stop();
                 PostQuitMessage(0);
             }

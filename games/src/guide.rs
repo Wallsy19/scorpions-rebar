@@ -117,8 +117,10 @@ impl Guide {
 }
 
 fn first_step(name: &str) -> String {
-    t!(
+    let how = t!(
         "Start {0}, or restart it if it is running, with VSync and any frame limit off. Stand still at a busy spot and press Ctrl+Alt+B. It beeps, measures for a minute, and beeps twice.",
         name
-    )
+    );
+    // DirectX 11 hides the countdown there; it is measured all the same.
+    join(&[&how, t!("In exclusive fullscreen you only hear the beeps. In borderless you also see the countdown.")])
 }

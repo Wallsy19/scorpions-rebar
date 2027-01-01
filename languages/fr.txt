@@ -769,6 +769,9 @@ fr: Un autre programme a changé le réglage NVIDIA pour {0}. Cliquez sur « Ar
 en: Measuring {0} for {1} seconds, {2}. Leave the game in front...
 fr: Mesure de {0} pendant {1} secondes, {2}. Laissez le jeu au premier plan...
 
+en: In exclusive fullscreen you only hear the beeps. In borderless you also see the countdown.
+fr: En plein écran exclusif, vous entendez seulement les bips. En fenêtré sans bordure, vous voyez aussi le décompte.
+
 en: Starting in {0}
 fr: Début dans {0}
 
