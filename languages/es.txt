@@ -577,7 +577,7 @@ en: Windows did not let it measure (error {0}).
 es: Windows no permitió medir (error {0}).
 
 en: Stopped.
-es: Parado.
+es: Medición detenida.
 
 en: It saw too few frames. Is the game's picture moving?
 es: Se vieron muy pocos fotogramas. ¿Se mueve la imagen del juego?
