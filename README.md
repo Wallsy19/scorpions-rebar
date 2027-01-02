@@ -1622,7 +1622,7 @@ Everyone here helped to keep this going. Thank you, it really means a lot to me!
 
 | | Who | Amount | When |
 |---|---|---|---|
-| 🥇 | **A kind stranger**, the very first donation ever | £2 | January 2027 |
+| 🥇 | **[lucassan570-maker](https://github.com/lucassan570-maker)**, the very first donation ever | £2 | January 2027 |
 
 **Want to be on it?** Any amount counts. After you donated, send a mail to
 [Wallsy24@proton.me](mailto:Wallsy24@proton.me?subject=Donation%20wall) with:
