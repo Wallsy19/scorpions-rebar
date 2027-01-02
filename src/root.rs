@@ -8,7 +8,8 @@
 //! of the big window into the answer. Both are gone with the next restart, and put back if the system comes back.
 //!
 //! What is not as known is left alone, and there is no big window then: more than one PCI bus of the board's own
-//! (Intel's X79 and X99, AMD's Threadripper), its `_CRS` not in the DSDT, or this program's names in use.
+//! (Intel's X79 and X99, AMD's Threadripper), its `_CRS` in neither the DSDT nor the one
+//! SSDT that has the bus, or this program's names in use.
 //!
 //! That Windows takes such a change was shown by Xelafic in 2024, by hand from the UEFI shell:
 //! <https://github.com/xCuri0/ReBarUEFI/discussions/118>
@@ -33,7 +34,7 @@ pub struct Told {
     renamed: bool,
 }
 
-/// The name of the PCI bus in the code of the DSDT, and where in it the name of its `_CRS` is.
+/// The name of the PCI bus in the code of a table, and where in it the name of its `_CRS` is.
 pub fn bus(code: &[u8]) -> Result<([u8; 4], usize), &'static str> {
     let place = |b: &[u8]| b.as_ptr() as usize - code.as_ptr() as usize;
     let mut found: Option<([u8; 4], &[u8])> = None;
@@ -44,9 +45,9 @@ pub fn bus(code: &[u8]) -> Result<([u8; 4], usize), &'static str> {
         }
     })?;
     if several {
-        return Err("this PC has more than one PCI bus of its own");
+        return Err(SEVERAL);
     }
-    let (bus, own) = found.ok_or("this PC's own tables do not have the PCI bus where it is known to be")?;
+    let (bus, own) = found.ok_or(NO_BUS)?;
     // In the device itself, or in a scope that adds to it.
     let (mut list, mut twice) = (None, false);
     let mut look = |body: &[u8]| {
@@ -73,6 +74,8 @@ pub fn bus(code: &[u8]) -> Result<([u8; 4], usize), &'static str> {
 }
 
 const SB: [u8; 4] = *b"_SB_";
+const NO_BUS: &str = "this PC's own tables do not have the PCI bus where it is known to be";
+const SEVERAL: &str = "this PC has more than one PCI bus of its own";
 const LOST: &str = "this PC's own tables have something this program does not know";
 
 /// Every device right in `\_SB`, and every scope that adds to one: whether it is a device, its name, what is in it.
@@ -236,6 +239,41 @@ unsafe fn main_tables(st: &SystemTable) -> [Option<(u64, u64)>; 2] {
     [first, if second == first { 0 } else { second }].map(|at| unsafe { table(at, b"DSDT") }.map(|len| (at, len)))
 }
 
+/// How many PCI buses a table names, wherever they are in it.
+fn buses(code: &[u8]) -> usize {
+    code.windows(10).filter(|c| is_bus(c)).count()
+}
+
+/// The tables with the PCI bus: the DSDT, in both places; or where that has none at all, the one SSDT that has it
+/// (issue 73: a Clevo laptop, whose DSDT has 953 bytes). Also once its `_CRS` has the other name.
+///
+/// # Safety
+/// `st` is the firmware's.
+unsafe fn homes(st: &SystemTable) -> Result<[Option<(u64, u64)>; 2], &'static str> {
+    // SAFETY: as the caller says.
+    unsafe {
+        let main = main_tables(st);
+        let Some((at, len)) = main[0] else { return Err("this PC's own tables are not to be found") };
+        // Only the owner of that laptop has tried it, with a program of their own.
+        if !crate::trial() || buses(code(at, len)) > 0 || bus(code(at, len)) != Err(NO_BUS) {
+            return Ok(main);
+        }
+        let (mut found, mut n) = (None, 0);
+        acpi(st, b"SSDT", |at, len| {
+            let more = buses(code(at, len));
+            if more > 0 {
+                (found, n) = (Some((at, len)), n + more);
+            }
+            None::<()>
+        });
+        match n {
+            0 => Err(NO_BUS),
+            1 => Ok([found, None]),
+            _ => Err(SEVERAL),
+        }
+    }
+}
+
 /// # Safety
 /// A table is `at`, `len` long.
 unsafe fn code<'a>(at: u64, len: u64) -> &'a [u8] {
@@ -250,17 +288,17 @@ unsafe fn code<'a>(at: u64, len: u64) -> &'a [u8] {
 pub unsafe fn ready(st: &SystemTable) -> Result<[u8; 4], &'static str> {
     // SAFETY: as the caller says.
     unsafe {
-        let [Some((at, len)), _] = main_tables(st) else { return Err("this PC's own tables are not to be found") };
+        let [Some((at, len)), _] = homes(st)? else { return Err(NO_BUS) };
         let (name, _) = bus(code(at, len))?;
         let used = |c: &[u8]| c.windows(4).any(|w| [OLD, WINDOW, ANY].iter().any(|n| w == *n));
-        if used(code(at, len)) || acpi(st, b"SSDT", |at, len| used(code(at, len)).then_some(())).is_some() {
+        if main_tables(st).iter().flatten().any(|&(at, len)| used(code(at, len))) || acpi(st, b"SSDT", |at, len| used(code(at, len)).then_some(())).is_some() {
             return Err("this PC's own tables have this program's names already");
         }
         Ok(name)
     }
 }
 
-/// For the report, where [`ready`] says no: every PCI bus in the DSDT, and where its code goes on with something
+/// For the report, where [`ready`] says no: every PCI bus in the DSDT and the SSDTs, and where their code goes on with something
 /// that is not known here. Only reads.
 ///
 /// # Safety
@@ -269,6 +307,22 @@ pub unsafe fn describe(st: &SystemTable, out: &mut Out) {
     // SAFETY: as the caller says.
     let Some(all) = (unsafe { main_tables(st)[0].map(|(at, len)| code(at, len)) }) else { return };
     let _ = writeln!(out, "  the DSDT has {} bytes", all.len() + 36);
+    inside(out, all);
+    // SAFETY: as the caller says.
+    unsafe {
+        acpi(st, b"SSDT", |at, len| {
+            let all = code(at, len);
+            if buses(all) > 0 {
+                let _ = writeln!(out, "  an SSDT with a PCI bus has {len} bytes");
+                inside(out, all);
+            }
+            None::<()>
+        });
+    }
+}
+
+/// The same for one table's code.
+fn inside(out: &mut Out, all: &[u8]) {
     unknown(out, all, all);
     for t in Terms(all).flatten() {
         if let Some(Block { device: false, path: &[SB], body }) = t.block() {
@@ -317,7 +371,7 @@ pub unsafe fn tell(st: &SystemTable, out: &mut Out, room: Range) -> Result<Told,
             return Err("this BIOS did not take the table with the place above 4 GB");
         }
         // After that: with a new table the firmware may put its own together again.
-        told.renamed = rename(st, CRS, OLD);
+        told.renamed = homes(st).is_ok_and(|t| rename(t, CRS, OLD));
         if !told.renamed {
             told.take_back(st, out);
             return Err("this PC's own tables could not be changed in memory");
@@ -335,22 +389,22 @@ impl Told {
         unsafe {
             self.tables.take_back(out, "the place above 4 GB");
             if self.renamed {
-                let same = rename(st, OLD, CRS);
+                let same = homes(st).is_ok_and(|t| rename(t, OLD, CRS));
                 let _ = writeln!(out, "the place above 4 GB: the name in memory is as it was: {same}");
             }
         }
     }
 }
 
-/// The bus's `_CRS` gets another name in the DSDT, and the table's sum is right again; whether it reads so.
+/// The bus's `_CRS` gets another name in `tables`, from [`homes`], and the table's sum is right again; whether it reads so.
 ///
 /// # Safety
 /// As for [`tell`].
-unsafe fn rename(st: &SystemTable, from: &[u8; 4], to: &[u8; 4]) -> bool {
+unsafe fn rename(tables: [Option<(u64, u64)>; 2], from: &[u8; 4], to: &[u8; 4]) -> bool {
     // SAFETY: as the caller says; written only where the page tables allow it.
     unsafe {
         let mut done = false;
-        for (k, (at, len)) in main_tables(st).into_iter().enumerate().filter_map(|(k, t)| Some((k, t?))) {
+        for (k, (at, len)) in tables.into_iter().enumerate().filter_map(|(k, t)| Some((k, t?))) {
             // Back again it is the only one of that name.
             let i = if from == CRS { bus(code(at, len)).ok().map(|b| b.1) } else { code(at, len).windows(4).position(|w| w == from) };
             let place = i.map(|i| (at + 36 + i as u64, at + 9)).filter(|&(name, sum)| mapped(name) && mapped(name + 3) && mapped(sum));

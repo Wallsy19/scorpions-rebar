@@ -3726,6 +3726,8 @@ fn the_laptop_of_issue_6_gets_its_window() {
 /// were in the next one's part. Linux took them away, and NVIDIA's driver did not start.
 #[test]
 fn with_several_root_bridges_all_of_it_stays_below_the_cards_own_end() {
+    // These windows begin at a 64 GB step, where a test version goes another way: see issue 80's test.
+    TRIAL.set(false);
     for (n, m) in [pc(Board::Intel, CARDS[0]), pc(Board::Intel, CARDS[13]), native_pc(Board::Intel, NATIVE[0]), amd_pc(Board::Intel, AMD[0])].into_iter().enumerate() {
         let end = m.f[m.slot].window().limit;
         for more in [0, 1, 3] {
@@ -3795,6 +3797,134 @@ fn a_card_in_the_slots_other_window_gets_its_window() {
         assert_eq!((after.writes, after.started), (0, Some(1)));
         untouched(&before, &after, frame);
     }
+}
+
+/// The two laptops of issues 74 and 77: as issue 29's, but without Above 4G Decoding all of it is below 4 GB.
+fn issue_74() -> M {
+    let mut m = no_4g(true);
+    let (g, s, u) = (m.gpu, m.slot, m.usb.unwrap());
+    m.f[s].cfg.extend([(0x20, 0xb3f0_a000), (0x24, 0xb411_b411), (0x28, 0), (0x2c, 0)]);
+    m.f[g].cfg.extend([(0x10, 0xb300_0000), (0x14, 0xa000_000c), (0x18, 0), (0x1c, 0xb000_000c), (0x20, 0)]);
+    m.f[u].cfg.extend([(0x10, 0xb410_000c), (0x14, 0), (0x1c, 0xb414_000c), (0x20, 0)]);
+    m.screen_at = None;
+    m.profile = 2;
+    m
+}
+
+#[test]
+fn a_card_in_the_slots_other_window_gets_its_window_without_above_4g_decoding_too() {
+    let (before, after, _) = boot(issue_74());
+    clean(&after);
+    let r = report(&after);
+    assert!(after.big_when_started && after.bar1_size() == 8 << 30, "{}\n{r}", after.text);
+    assert!(r.contains("in the slot's other window 0xa0000000-0xb3ffffff; 2 other BARs in its 64-bit window"), "{r}");
+    assert!(r.contains("the slot's 64-bit window: 0xb4100000-0xb41fffff"), "{r}");
+    // The registers, the other BAR and the slot's other window stay.
+    let (b, a) = (&before.f[before.gpu], &after.f[after.gpu]);
+    assert!(a.bar(0x14) >= 1 << 32 && after.f[after.usb.unwrap()].bar(0x10) > a.bar(0x14));
+    assert_eq!((a.bar(0x10), a.bar(0x1c)), (b.bar(0x10), b.bar(0x1c)));
+    assert_eq!(before.f[before.slot].cfg[&0x20], after.f[after.slot].cfg[&0x20]);
+    // Put back where it was if the card does not answer, or Windows comes back.
+    for dead in [true, false] {
+        let (before, after, frame) = boot(M { dead, comes_back: !dead, ..issue_74() });
+        clean(&after);
+        assert_eq!(after.big_when_started, !dead, "{}", report(&after));
+        untouched(&before, &after, frame);
+    }
+    // Nobody has tried it: only in a test version.
+    TRIAL.set(false);
+    let (before, after, frame) = boot(issue_74());
+    assert!(shown(&after).contains("not where the slot's window is") && after.writes == 0, "{}", after.text);
+    untouched(&before, &after, frame);
+}
+
+/// Issue 73, a Clevo laptop: the DSDT is a short one without a PCI bus, and an SSDT has it.
+#[test]
+fn a_pci_bus_that_only_an_ssdt_has_can_be_told_of_the_place() {
+    let stub = || acpi_block(0x10, b"\\_SB_", &acpi_device(b"PWRB", 0, b"\x08_CRS\x11\x05\x0a\x02\x79\x00"));
+    let clevo = || {
+        let mut m = no_4g(true);
+        m.ssdt = std::mem::replace(&mut m.dsdt, stub());
+        m
+    };
+    let (_, after, _) = boot(clevo());
+    clean(&after);
+    let r = report(&after);
+    assert!(after.big_when_started && r.contains("for PCI0"), "{r}");
+    assert!(after.dsdts_when_started[0][36..] == after.dsdt, "the DSDT stays");
+    let (before, after, frame) = boot(M { comes_back: true, ..clevo() });
+    clean(&after);
+    assert!(report(&after).contains("the name in memory is as it was: true"), "{}", report(&after));
+    untouched(&before, &after, frame);
+    // A second bus beside it, in the SSDT or hidden in the DSDT, or a version that is no test: nothing is done.
+    let second = |name: &[u8; 4]| acpi_device(name, 0, b"\x08_HID\x0c\x41\xd0\x0a\x08");
+    let more = |m: &mut M| m.ssdt.extend(second(b"PC01"));
+    let hidden = |m: &mut M| m.dsdt.extend(acpi_block(0x10, b"\\_SB_", &acpi_device(b"BOX0", 0, &second(b"PC01"))));
+    let ways: [(&str, &dyn Fn(&mut M), bool); 3] = [("two", &more, true), ("hidden", &hidden, true), ("stable", &|_| {}, false)];
+    for (name, change, trial) in ways {
+        TRIAL.set(trial);
+        let mut m = clevo();
+        change(&mut m);
+        let (before, after, frame) = boot(m);
+        clean(&after);
+        assert!(after.writes == 0 && !after.big_when_started, "{name}: {}", report(&after));
+        untouched(&before, &after, frame);
+    }
+}
+
+/// On the laptop of issue 73 nothing worked right where AMD's range begins, at 1 TB; 8 GB further on it did.
+#[test]
+fn a_laptop_does_not_get_the_very_start_of_amds_range_at_1_tb() {
+    for (profile, trial, at) in [(2, true, "0x600200000000"), (1, true, "0x600000000000"), (2, false, "0x600000000000")] {
+        TRIAL.set(trial);
+        let (_, after, _) = boot(M { profile, ..hp() });
+        clean(&after);
+        assert!(after.big_when_started && report(&after).contains(&format!("8 GB fits at {at}")), "{profile}, {trial}: {}", report(&after));
+    }
+}
+
+/// The X299 board of issue 50 with its own addresses: the BIOS hands out each root bridge's part from its end on. The
+/// place is the one where it worked, far outside what the BIOS says of that root bridge.
+#[test]
+fn the_x299_board_of_issue_50_gets_the_place_that_worked() {
+    for trial in [true, false] {
+        TRIAL.set(trial);
+        let mut m = pc(Board::Intel, (0x1e04, "RTX 2080 Ti 22 GB", 22528, true));
+        let (g, s, u) = (m.gpu, m.slot, m.usb.unwrap());
+        m.f[s].cfg.extend([(0x24, 0xf201_e001), (0x28, 0x387f), (0x2c, 0x387f)]);
+        m.f[g].cfg.extend([(0x14, 0xe000_000c), (0x18, 0x387f), (0x1c, 0xf000_000c), (0x20, 0x387f)]);
+        m.f[u].cfg.extend([(0x10, 0xf200_000c), (0x14, 0x387f), (0x1c, 0xf204_000c), (0x20, 0x387f)]);
+        m.screen_at = Some(0x387f_e000_0000);
+        m.roots = [(0x383f_fff0_0000, 0x383f_fff4_6fff), (0x387f_e000_0000, 0x387f_f20f_ffff)].map(|(base, limit)| crate::pc::Range { base, limit }).to_vec();
+        (m.bits, m.more_bridges) = (46, 3);
+        let (_, after, _) = boot(m);
+        clean(&after);
+        assert!(after.big_when_started && report(&after).contains("32 GB fits at 0x387000000000"), "{trial}: {}", report(&after));
+    }
+}
+
+/// Issue 80, an Arrow Lake board: the card's root bridge has the addresses from 0xa000000000 on, the other one those
+/// from 0x8000000000 on. Right before the card's own window, in the other one's part, the card did not answer.
+#[test]
+fn a_card_at_the_start_of_its_root_bridges_part_stays_in_it() {
+    let arrow_lake = || {
+        let mut m = pc(Board::Intel, CARDS[7]);
+        let (g, s, u) = (m.gpu, m.slot, m.usb.unwrap());
+        m.f[s].cfg.extend([(0x24, 0x1201_0001), (0x28, 0xa0), (0x2c, 0xa0)]);
+        m.f[g].cfg.extend([(0x14, 0xc), (0x18, 0xa0), (0x1c, 0x1000_000c), (0x20, 0xa0)]);
+        m.f[u].cfg.extend([(0x10, 0x1200_000c), (0x14, 0xa0), (0x1c, 0x1204_000c), (0x20, 0xa0)]);
+        m.screen_at = Some(0xa0_0000_0000);
+        m.roots = [(0xa0_1800_0000, 0xa0_2006_6fff), (0xa0_0000_0000, 0xa0_120f_ffff), (0x80_0000_0000, 0x80_0021_dfff)].map(|(base, limit)| crate::pc::Range { base, limit }).to_vec();
+        (m.bits, m.more_bridges) = (42, 1);
+        m
+    };
+    let (_, after, _) = boot(arrow_lake());
+    clean(&after);
+    assert!(after.big_when_started && report(&after).contains("8 GB fits at 0xa200000000"), "{}", report(&after));
+    // As it was there, and is in a version that is no test.
+    TRIAL.set(false);
+    let (_, after, _) = boot(arrow_lake());
+    assert!(report(&after).contains("8 GB fits at 0x9e00000000"), "{}", report(&after));
 }
 
 #[test]

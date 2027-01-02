@@ -894,8 +894,9 @@ unsafe fn one(bs: &BootServices, out: &mut Out, pc: &Pc, gpu: &Dev, mut fam: Fam
     }
     // Some laptops' BIOS opens the slot's 64-bit window above 4 GB for the card's USB controller alone, and leaves the
     // big window in the slot's other one (issue 29). It can go from there to above 4 GB too: that other window
-    // stays, as the card's registers are in it.
-    if window.base >= FOUR_GB && nports == 1 && matches!(fam.kind, Kind::Strap | Kind::Native | Kind::Early) {
+    // stays, as the card's registers are in it. Without Above 4G Decoding both are below 4 GB (issues 74 and 77):
+    // nobody has tried that on a real PC yet.
+    if (window.base >= FOUR_GB || crate::trial()) && nports == 1 && matches!(fam.kind, Kind::Strap | Kind::Native | Kind::Early) && !window.holds(&home) {
         c.low = low_window(ports[0].dev.io).filter(|w| w.holds(&home));
     }
     if lo & 7 != 4 || c.low.is_none() && !c.ports().iter().all(|p| p.window.holds(&home)) {

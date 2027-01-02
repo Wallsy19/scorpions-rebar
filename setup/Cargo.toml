@@ -1,6 +1,6 @@
 [package]
 name = "scorpions-rebar-setup"
-version = "1.9.7"
+version = "1.9.8-test.1"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "Puts Scorpion's Rebar on a USB stick or an empty partition, from Windows"

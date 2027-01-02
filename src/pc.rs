@@ -494,7 +494,7 @@ pub fn words_in(code: &[u8], slot: &[u8; 4], card: &[u8; 4], words: &[&[u8; 4]],
 ///
 /// # Safety
 /// `st` is the firmware's.
-pub unsafe fn acpi<T>(st: &SystemTable, name: &[u8; 4], f: impl Fn(u64, u64) -> Option<T>) -> Option<T> {
+pub unsafe fn acpi<T>(st: &SystemTable, name: &[u8; 4], mut f: impl FnMut(u64, u64) -> Option<T>) -> Option<T> {
     // SAFETY: the firmware's tables, each read only where the page tables have it and as far as it
     // says it goes.
     unsafe {

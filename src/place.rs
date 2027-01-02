@@ -37,6 +37,12 @@ pub struct Map {
     /// window is in, up to that window's end. Past it nothing may reach the card (issue #61: an X79 board's
     /// range ended at 0x381f_ffff_ffff, and the card did not answer right behind that).
     near: Option<Range>,
+    /// On a PC with several root bridges where the card's own window begins right at a 64 GB step: from there to the
+    /// next step, and nowhere else. The BIOS hands out such a bridge's part from its start on, so what is before it
+    /// belongs to another one (issue #80: an Arrow Lake board, and the card did not answer there). Linux shows it on
+    /// other boards with these processors: 0xa000000000 to 0x3ffbfffffff for the card's, 0x8000000000 to 0x9fdfffffff
+    /// for the other one.
+    first: Option<Range>,
     /// The BIOS has nothing above 4 GB, so the system does not know that cards can be there (root.rs).
     pub untold: bool,
 }
@@ -53,6 +59,11 @@ pub const UNKNOWN: &str = "nothing lies above 4 GB on this PC: turn on Above 4G 
 /// The processor's own list is read, and nothing up there goes to the card.
 const NOT_ROUTED: &str = "nothing lies above 4 GB on this PC: turn on Above 4G Decoding in the BIOS setup. If it is on already, or not there, it does not work on this board: its processor passes nothing above 4 GB on to the card";
 
+/// Boards with several root bridges, and servers, give out the addresses above 4 GB in steps of this at least.
+const STEP: u64 = 64 << 30;
+/// Where the addresses begin that AMD's boards use where there is nothing above 4 GB.
+const TB: u64 = 1 << 40;
+
 const ALL: Range = Range { base: 0, limit: u64::MAX };
 
 /// `taken`: the places other cards' windows get at this start.
@@ -61,7 +72,7 @@ const ALL: Range = Range { base: 0, limit: u64::MAX };
 /// `bs` is the firmware's, `pc` and `card` what it showed.
 pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken: &[Range]) -> Result<Map, &'static str> {
     let _ = writeln!(out, "\n== Addresses above 4 GB ==");
-    let mut m = Map { used: Ranges::NONE, known: Ranges::NONE, floor: pc.memory_end.max(FOUR_GB), ceiling: 0, amd: [None; 2], parts: [ALL; 2], nparts: 1, own_end: None, near: None, untold: false };
+    let mut m = Map { used: Ranges::NONE, known: Ranges::NONE, floor: pc.memory_end.max(FOUR_GB), ceiling: 0, amd: [None; 2], parts: [ALL; 2], nparts: 1, own_end: None, near: None, first: None, untold: false };
     let bits = physical_bits().clamp(36, 47);
     m.ceiling = (1 << bits) - 1;
     for r in pc.kept.list().iter().chain(taken) {
@@ -97,6 +108,9 @@ pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken:
     if card.window.base >= FOUR_GB {
         m.known.push(card.window);
         m.own_end = (pc.bridges > 1).then_some(card.window.limit);
+        // Nobody has tried that on a real PC yet.
+        let start = card.window.base;
+        m.first = (crate::trial() && pc.bridges > 1 && start.is_multiple_of(STEP)).then_some(Range { base: start, limit: start + STEP - 1 });
     }
     let mut routed = false;
     if amd_processor() {
@@ -108,7 +122,7 @@ pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken:
         // the register is something else, so it counts only if it can be one.
         let host = pc.functions().iter().find(|d| d.vendor == 0x8086 && d.seg == 0 && d.bus == 0 && d.dev == 0 && d.func == 0);
         if pc.bridges <= 1 && card.window.base >= FOUR_GB && host.is_some_and(|h| SERVER.contains(&h.device)) {
-            m.near = Some(Range { base: card.window.base & !((64 << 30) - 1), limit: card.window.limit });
+            m.near = Some(Range { base: card.window.base & !(STEP - 1), limit: card.window.limit });
         }
         if let Some((lo, hi)) = host.and_then(|h| cfg(h.io, 0xa8).zip(cfg(h.io, 0xac))) {
             let top = (u64::from(hi) << 32 | u64::from(lo)) & 0x7f_fff0_0000;
@@ -135,7 +149,10 @@ pub unsafe fn map(bs: &BootServices, out: &mut Out, pc: &Pc, card: &Card, taken:
     }
     if m.known.list().is_empty() {
         // Intel's processors pass on to the slots what is above the memory; AMD's have a list for that.
-        let inside = |r: Range| Range { base: r.base.max(m.floor), limit: r.limit.min(m.ceiling) };
+        // On one laptop the card did not work right at the start of such a range, at 1 TB, as its root bridge's part begins
+        // 514 MB after it (issue #73); two desktop PCs work there (issues #45 and #54). Only its owner has tried that.
+        let gap = |r: Range| if crate::trial() && pc.mobile && r.base >= TB { 1 << 30 } else { 0 };
+        let inside = |r: Range| Range { base: r.base.saturating_add(gap(r)).max(m.floor), limit: r.limit.min(m.ceiling) };
         m.parts[0] = match m.amd[0] {
             Some(r) => inside(r),
             None if intel_processor() => Range { base: m.floor, limit: m.ceiling },
@@ -300,6 +317,7 @@ pub fn choose(out: &mut Out, m: &Map, card: &Card, give: u32, part: Range, cache
         let own = (card.window.base >= FOUR_GB).then_some(card.window);
         // With several root bridges: first where all of it ends before the card's own window does.
         let before = m.near.or(m.own_end.map(|limit| Range { base: part.base, limit })).map(|r| Range { base: part.base.max(r.base), limit: part.limit.min(r.limit) });
+        let (before, part) = (before.filter(|_| m.first.is_none()), m.first.unwrap_or(part));
         'all: for within in before.into_iter().chain([part]) {
             for r in own.iter().chain(m.known.list()) {
                 let start = r.base & !(size - 1);
